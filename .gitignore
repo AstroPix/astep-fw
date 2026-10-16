@@ -8,7 +8,7 @@
 
 *.swp
 
-
+sw/data/
 
 ## Xcelium/sim
 xcelium.d*
