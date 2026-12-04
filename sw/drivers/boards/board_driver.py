@@ -274,7 +274,7 @@ class BoardDriver:
         asic.num_chips = chipsPerLane
 
         if configFile is not None:
-            print(configFile)
+            #print(configFile)
             asic.load_conf_from_yaml(configFile)
 
     def getAsic(self, lane=0):
@@ -872,9 +872,15 @@ class BoardDriver:
     async def getLayerStatFRAMECounter(self, layer: int):
         return await getattr(self.rfg, f"read_layer_{layer}_stat_frame_counter")()
 
+    async def getLayerStatFRAMECounterRaw(self, layer: int):
+        return await getattr(self.rfg, f"read_layer_{layer}_stat_frame_counter_raw")()
+
     async def getLayerStatus(self, layer: int):
         return await getattr(self.rfg, f"read_layer_{layer}_status")()
 
+    async def getLayerStatusRaw(self, layer: int):
+        return await getattr(self.rfg, f"read_layer_{layer}_status_raw")()
+    
     async def getLayerControl(self, layer: int):
         return await getattr(self.rfg, f"read_layer_{layer}_cfg_ctrl")()
 
@@ -897,6 +903,13 @@ class BoardDriver:
         await getattr(self.rfg, f"write_layer_{layer}_stat_wronglength_counter")(
             0, flush=flush
         )
+    
+    async def getLayerStatCounters(self, layer: int):
+        # all counters are 4 bytes long
+        frame =  await getattr(self.rfg, f"read_layer_{layer}_stat_frame_counter_raw")()
+        idle = await getattr(self.rfg, f"read_layer_{layer}_stat_idle_counter_raw")()
+        wrong = await getattr(self.rfg, f"read_layer_{layer}_stat_wronglength_counter_raw")()
+        return bytearray([layer,layer])+bytearray(frame)+bytearray(idle)+bytearray(wrong)
 
     async def getLayerMISOBytesCount(self, layer: int):
         """Returns the number of bytes in the Slave Out Bytes Buffer"""
@@ -912,9 +925,13 @@ class BoardDriver:
         """Returns the actual size of buffer"""
         return await self.rfg.read_layers_readout_read_size()
 
-    async def readoutReadBytes(self, count: int):
+    async def readoutReadBytes(self, count: int, spiDecoder: bool = True):
         ## Using the _raw version returns an array of bytes, while the normal method converts to int based on the number of bytes
-        return await self.rfg.read_layers_readout_raw(count=count) if count > 0 else []
+        #return await self.rfg.read_layers_readout_raw(count=count) if count > 0 else []
+        self.rfg.io.useDecoder = spiDecoder
+        result = await self.rfg.read_layers_readout_raw(count=count) if count > 0 else []
+        self.rfg.io.useDecoder = True
+        return result
 
     ## FPGA Timestamp config
     ############
@@ -1014,3 +1031,11 @@ class BoardDriver:
         """
         assert clockCycles > 0 and clockCycles <= 65535
         await self.rfg.write_layers_tlu_busy_duration(clockCycles, flush)
+
+    async def getFPGATimestamp(self) -> int:
+        """Reads the Timestamp value as integer"""
+        return await self.rfg.read_layers_fpga_timestamp_counter(count = self.fpgaTimeStampBytesCount)
+
+    async def getFPGATimestampRaw(self) -> bytes:
+        """Reads the Timestamp value"""
+        return await self.rfg.read_layers_fpga_timestamp_counter_raw(count = self.fpgaTimeStampBytesCount)

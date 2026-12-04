@@ -131,6 +131,7 @@ class Asic:
     def internal_vdac(self, chip: int, dac: str, voltage: float, vdda: float = 1.8, nbits: int = 10) -> None:
         """Set integrated VDAC voltage
 
+        :param chip: chip number in config file
         :param dac: Name of dac
         :param voltage: Voltage from 0 to 1.8
         :param vdd: Supply voltage VDDA
@@ -152,6 +153,7 @@ class Asic:
         """
         Enable injection in specified row
         Takes:
+        :param chip: chip number in config file
         row: int -  Row number
         """
         if row < self.num_rows:
@@ -167,6 +169,7 @@ class Asic:
         """
         Enable injection in specified column
         Takes:
+        :param chip: chip number in config file
         col: int -  Column number
         """
         if col < self.num_cols:
@@ -204,7 +207,7 @@ class Asic:
         """
         Turns on comparator in specified pixel
         Takes:
-        chip: int - chip in the daisy chain
+        :param chip: chip number in config file
         col: int - Column of pixel
         row: int - Row of pixel
         """
@@ -228,7 +231,7 @@ class Asic:
         Disable comparator in specified pixel
 
         Takes:
-        chip: int - chip in the daisy chain
+        :param chip: chip number in config file
         col: int - Column of pixel
         row: int - Row of pixel
         """
@@ -242,6 +245,7 @@ class Asic:
 
     def disable_inj_row(self, chip : int, row: int):
         """Disable row injection switch
+        :param chip: chip number in config file
         :param row: Row number
         """
         if row < self.num_rows:
@@ -254,6 +258,7 @@ class Asic:
 
     def disable_inj_col(self, chip : int, col: int):
         """Disable col injection switch
+        :param chip: chip number in config file
         :param col: Col number
         """
         if col < self.num_cols:
@@ -275,6 +280,7 @@ class Asic:
         """
         Checks if a given pixel is enabled
         Takes:
+        :param chip: chip number in config file
         col: int - column of pixel
         row: int - row of pixel
         """
@@ -289,6 +295,7 @@ class Asic:
     def reset_recconfig(self, chip : int):
         """
         Reset recconfig by disabling all pixels and disabling all injection switches and mux ouputs
+        :param chip: chip number in config file
         """
         for key in self.asic_config[f"config_{chip}"]["recconfig"]:
             self.asic_config[f"config_{chip}"]["recconfig"][key][1] = (
@@ -309,6 +316,24 @@ class Asic:
             logger.error("Bad setting - Allowed Values 0 - %d", 2**nbits - 1)
             # return None
             sys.exit(1)
+
+    def computeChecksum(self, chip):
+        """
+        Computes an Adler-32 checksum of the config dictionary
+        :param chip: chip number in config file
+        :returns: 32-bit int
+        """
+        if f"config_{chip}" in self.asic_config:
+            a = 1
+            b = 0
+            for field in self.asic_config[f"config_{chip}"].values():
+                for item in field.values():
+                    a += item[1]
+                    b += a
+            return (b % 65521)*2**16+(a % 65521)
+        else:
+            logger.error("Chip {chip} not found!")
+            raise KeyError(f"Chip {chip} not found!")
 
     def load_conf_from_yaml(self, filename: str, **kwargs) -> None:
         """Load ASIC config from yaml

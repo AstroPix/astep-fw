@@ -9,17 +9,16 @@ Updates: Adrien Laviron, adrien.laviron@nasa.gov
 # Needed modules. They all import their own suppourt libraries,
 # and eventually there will be a list of which ones are needed to run
 import binascii
+from datetime import datetime, timezone
+import struct
 
 # Logging stuff
 import logging
 import os
 import sys
 import time
-import xml.etree.ElementTree as ET
-
-import pandas as pd
-from tqdm import tqdm
 import asyncio
+import xml.etree.ElementTree as ET
 
 import drivers.astep.serial
 import drivers.astropix.decode
@@ -29,6 +28,7 @@ from drivers.gecco import GeccoCarrierBoard
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.WARNING)
+logger.setLevel(logging.INFO)
 
 
 class AstropixRun:
@@ -39,9 +39,24 @@ class AstropixRun:
         """
         Initalizes AstropixRun object from xml config file
         """
+        #General fields
         self.config = ET.parse(fpgaxml).getroot()
         self.config.find("chipversion").attrib["value"] = int(self.config.find("chipversion").attrib["value"])
-        self.config.find("SR").attrib["value"] = self.config.find("SR").attrib["value"]=="True"  # define how to configure. If True, shift registers. If False, SPI
+        self.config.find("SR").attrib["value"] = self.config.find("SR").attrib["value"]=="True"  # define how to configure. If True, shift registers. If False, SPI.
+        self.board = self.config.find("fpga").attrib["value"]
+        self.do_housekeeping = self.config.find("housekeeping") is not None
+        self.lock = asyncio.Lock()
+        #Housekeeping fields
+        if self.do_housekeeping:
+            self.counterBytes = bytes(42)
+            if "BBADC" in self.config.find("housekeeping").attrib:
+                self.hk_BBADC = [int(e) for e in self.config.find("housekeeping").attrib["BBADC"]]
+                if True in map(lambda x:x>6, self.hk_BBADC):
+                    self.hk_BBADC=[]
+                    logger.error("BB ADC channels can only be between 0 and 6.")
+            else: self.hk_BBADC = []
+        self.bufferSize = 0
+        self.lastHVset = 0.
 
     ##################### FPGA INTERACTIONS #########################
     async def open_fpga(self, cmod: bool|None=None, uart: bool|None=None):
@@ -50,8 +65,10 @@ class AstropixRun:
             if uart or self.config.find("protocol").attrib["value"] == "uart":
                 self.boardDriver = drivers.boards.getCMODUartDriver(self.config.find("port").attrib["value"])
             elif self.config.find("protocol").attrib["value"] == "spi":
-                raise NotImplementedError("CMOD/SPI not yet supported")
-                #self.boardDriver = drivers.boards.getCMODSPIDriver(*self.config??)
+                #raise NotImplementedError("CMOD/SPI not yet supported")
+                self.boardDriver = drivers.boards.getCMODSPIDriver("/dev/spidev1.0","/dev/gpiochip2",19)
+                #import rfg.io.spi
+                #rfg.io.spi.warning()
             else:
                 self.boardDriver = drivers.boards.getCMODDriver()
         elif self.config.find("fpga").attrib["value"] == "gecco":
@@ -161,15 +178,6 @@ class AstropixRun:
         """
         if lanes is None: lanes = range(len(yaml))
 
-        # Define YAML path variables - INPUT SANITIZATION DONE IN MAIN.PY
-        # If the provided yaml string is already a file, don't create the default path
-        #pathdelim = os.path.sep  # determine if Mac or Windows separators in path name
-        #if os.path.exists(yaml) is False:
-        #    ymlpath = f"{os.getcwd()}{pathdelim}scripts{pathdelim}config{pathdelim}{yaml}.yml"
-        #else:
-        #    ymlpath = yaml
-        #assert os.path.exists(ymlpath) , f"Config File {ymlpath} was not found, pass the name of a config file from the scripts/config folder"
-
         # Get config values from YAML and set chip properties
         try:
             for y, nchips, lane in zip(yaml, chipsPerLane, lanes):
@@ -186,26 +194,16 @@ class AstropixRun:
             )
             raise e
         self.layerlst = self.boardDriver.asics.keys()
-        # except Exception as e:
-        #     logger.error("An error occured while setting up the asics")
-        #     raise e
-
-        ## Test to see whether the yml file can be read
-        # try:
-        #    self.asics[0].enable_pixel(0,0,0)
-        #    self.asics[0].disable_pixel(0,0,0)
-        # except KeyError: #could not find expected dictionary in yml file
-        #    logger.error(f"Configure file of unexpected form. Make sure proper entries (esp. config -> config_0) and try again")
-        #    sys.exit(1)
 
     def get_nchips(self):
         """
         Returns the maximum number of chips of all daisy chains
         """
-        return max(
-            map(lambda x: getattr(x, "_num_chips"), self.boardDriver.asics.values())
-        )  # dict
-        # return max(map(lambda x: getattr(x, "_num_chips"), self.boardDriver.asics)) # list
+        if len(self.boardDriver.asics) > 0:
+            return max(
+                map(lambda x: getattr(x, "_num_chips"), self.boardDriver.asics.values())
+            )  # dict
+        else: return 0
 
     # Interface with asic.py
     def cfg_enable_pixel(self, layer: int, chip: int, row: int, col: int):
@@ -220,7 +218,6 @@ class AstropixRun:
             logger.error(
                 "Cannot enable injection in pixel layer %d, chip %d, row %d, col %d. Ensure layer, chip, and column values all passed.", layer, chip, row, col
             )
-            #sys.exit(1)
 
     # enable pixels for analog readout. Must be called once per pixel
     def cfg_enable_analog(self, layer: int, chip: int, col: int):
@@ -235,7 +232,6 @@ class AstropixRun:
             logger.error(
                 "Cannot enable analog pixel - chip does not exist. Ensure layer, chip, and column values all passed."
             )
-            #sys.exit(1)
 
     ##################### CHIP INTERACTIONS #########################
     async def chips_reset(self):
@@ -245,15 +241,18 @@ class AstropixRun:
         await self.boardDriver.resetLayers(float(self.config.find("RSTdelay").attrib["value"]))
 
     async def chips_hold(self, hold: bool):
-        """ """
+        """
+	    """
         await self.boardDriver.holdLayers(hold)
 
     async def chips_select(self, cs: bool):
-        """ """
+        """
+	    """
         await self.boardDriver.layersSetSPICSN(cs)
 
     async def chips_disable_readout(self):
-        """ """
+        """
+	    """
         await self.boardDriver.disableLayersReadout(True)
 
     async def chips_enable_readout(self, autoread: bool|None = None, layerlst: list|None = None):
@@ -668,21 +667,42 @@ class AstropixRun:
         )
 
     # Read FPGA buffer and return buffer length and data stored within it
-    async def get_readout(self, counts: int|None = None):
+    async def get_readout(self, counts: int|None = None, decodeBuffer: bool = True):
+        """
+        Read data from FPGA FIFO buffer
+        :param counts: int or None, number of bytes to read (default=None, as many as are present)
+        :param decodeBuffer: bool, whether to de-packetize data when sent from FPGA through SPI protocol (otherwise no effect). True is necessary for every application outside A-STEP flight software (default=True)
+        :returns: FPGA FIFO content, populates self.bufferSize
+        """
         if self.config.find("autoread").attrib["value"] != "True":
             for layer in self.layerlst:
                 await self.boardDriver.writeSPIBytesToLane(lane=layer, bytes=[0x00] * 50)
-        bufferSize = await self.boardDriver.readoutGetBufferSize()
-        if counts is None and bufferSize > 10:
-            readout = await self.boardDriver.readoutReadBytes(bufferSize)
+        self.bufferSize = await self.boardDriver.readoutGetBufferSize()
+        if counts is None:
+            if self.bufferSize > 10:
+                readout = await self.boardDriver.readoutReadBytes(self.bufferSize, decodeBuffer)
+            else: readout = []
         else:
-            readout = await self.boardDriver.readoutReadBytes(counts)
-        return bufferSize, readout
+            readout = await self.boardDriver.readoutReadBytes(counts, decodeBuffer)
+        return readout
     
     async def get_buffer(self):
-        bufferSize = await self.boardDriver.readoutGetBufferSize()
-        readout = await self.boardDriver.readoutReadBytes(bufferSize)
-        return bufferSize, readout
+        self.bufferSize = await self.boardDriver.readoutGetBufferSize()
+        readout = await self.boardDriver.readoutReadBytes(self.bufferSize)
+        return readout
+    
+    async def readout_loop(self,counts,ofile):
+        try:
+            while True:
+                await asyncio.sleep(0.05)
+                async with self.lock:
+                    readout = await self.get_readout(counts, decodeBuffer = False)
+                if len(readout) > 0:
+                    ofile.write(bytes(readout))
+                    ofile.flush()
+                print(f"  {self.bufferSize:04d}  ", end="\r")
+        except (KeyboardInterrupt, asyncio.CancelledError):
+            logger.info("[Ctrl+C] or task cancelled while in data loop - exiting.")
 
     # Print status register
     async def print_status_reg(self):
@@ -699,7 +719,7 @@ class AstropixRun:
         for i, buff in enumerate(buffer_lst):
             if buff > 0:
                 readout_data = data[i][:buff]
-                logger.info(binascii.hexlify(readout_data))
+                #logger.info(binascii.hexlify(readout_data))
                 allData += readout_data
                 if bitfile:
                     bitfile.write(f"{str(binascii.hexlify(readout_data))}\n")
@@ -717,44 +737,192 @@ class AstropixRun:
             return drivers.astropix.decode.Decode().decode_readout(logger, readout, i, printer)
 
     ################## Housekeeping ############################
+    async def config_adchk(self, flush: bool = True):
+        # Configure housekeeping spi frequency and CPOL/CPHA settings
+        if self.config.find("housekeeping") is None:
+            spifreq = 10000000
+        else:
+            spifreq = self.config.find("housekeeping").attrib["SPIfreq"]
+        await self.boardDriver.configureHKSPIFrequency(targetFrequencyHz=int(spifreq),flush=flush)
+        await self.boardDriver.houseKeeping.configureHKSPI(adc=1,dac=0)
 
-    async def every(__seconds: float, func, *args, **kwargs):
-        # scheduler
-        while True:
-            func(*args, **kwargs)
-            await asyncio.sleep(__seconds)
+        # Empty stale housekeeping SPI Buffer:
+        adcBytesCount = await self.boardDriver.houseKeeping.getADCBytesCount()
+        if adcBytesCount > 0: await self.boardDriver.houseKeeping.readADCBytes(adcBytesCount)
 
-    async def callHK(
-        self, flipped: bool = True
-    ):  # adding a setting that can change the byte ordering in the future if we ever fix/change this
+    async def config_fpgahk(self, flush: bool = True):
+        # Reset FPGA Statistics Counters
+        for layer in self.boardDriver.asics.keys():
+            await self.boardDriver.resetLayerStatCounters(layer)
+        # Need to check and see if this falls over without activating any chips for testing
+
+    async def getHKdata(self):
+        async with self.lock:
+            # FPGA Digital Housekeeping:
+            ########################################################
+            fpgaBytes = bytearray([12,12]) #2-byte syncword (\x0c\x0c)
+            for _ in range(3):
+                fpgaBytes.extend(await self.boardDriver.houseKeeping.readFPGATemperatureRaw())
+
+            for _ in range(3):
+                fpgaBytes.extend(await self.boardDriver.houseKeeping.readVCCIntRaw())
+
+            # FPGA Counter Housekeeping: Frames, Idles, Wrong and layer status
+            ########################################################
+            self.counterBytes = bytearray()
+            statusBytes = bytearray()
+            for layer in self.boardDriver.asics.keys():
+                self.counterBytes.extend(await self.boardDriver.getLayerStatCounters(layer))
+                statusBytes.extend(await self.boardDriver.getLayerStatusRaw(layer))
+            
+            # ADC Housekeeping:
+            ########################################################
+            # Request all ADC Channels
+            for chan in range(8):
+                byte1 = int(format(chan<<3,'08b'),2)
+                await self.boardDriver.houseKeeping.writeADCDACBytes([byte1,0x00])
+
+            # Read all hk fifo data at once
+            adcBytesCount = await self.boardDriver.houseKeeping.getADCBytesCount()
+            adcBytes = bytearray([16,16]) #2-byte syncword (\x10\x10)
+            adcBytes.extend(await self.boardDriver.houseKeeping.readADCBytes(adcBytesCount))
+
+            # Time Information
+            ########################################################
+            fpga_time = bytearray(await self.boardDriver.getFPGATimestampRaw())
+        fsw_time = bytearray(struct.pack('d', datetime.now(timezone.utc).timestamp()))
+
+        # BeagleBone ADC Housekeeping:
+        ########################################################
+        bbadc_bytes = bytearray()
+        for channel in self.hk_BBADC:
+            with open("/sys/bus/iio/devices/iio:device0/in_voltage{}_raw".format(channel), "r") as f:
+                adc_value = int(f.read().strip())
+            bbadc_bytes.extend(adc_value.to_bytes(2, byteorder='little'))
+
+        return fsw_time, fpga_time, fpgaBytes, adcBytes, statusBytes, bbadc_bytes
+
+    def printHK(self, fsw_time, fpga_time, fpgaBytes, adcBytes, statusBytes, bbadc_bytes, outputCount):
+        # Terminal Output Formatting: Can likely move elsewhere
+        header_format = "{:<21}{:<14}{:^28}{:^28}{:^20}{:^100}{:^10}{}"
+        subheader_format = "{:>35}{:^7}{:^7}{:^7}{:^7}{:^1}{:^9}{:^7}{:^7}{:^1}{:^8}{:^7}{:^7}{:^1}{:>6}{:>5}{:>5}{:>10}{:>10}{:>5}{:>5}{:>10}{:>10}{:>5}{:>5}{:>10}{:>10}{:^1}{:>3}{:>3}{:>3}"
+        headers = ['Time(UTC)','FPGA Counter','Temperature (C)', 'Voltage (V)','Current (A)', 'Layer Statistics', 'Status', 'BB ADC']
+        subheaders = ['|','FPGA','Layer0','Layer1','Layer2','|','SecVolt','VCCInt','HV','|','Layer0','Layer1','Layer2','|','Buffer','L0:','F','I','W','L1:','F','I','W','L2:','F','I','W','|','L0','L1','L2']
+        value_format = "{:<21}{:<13}{:<1}{:>6.2f}{:>7.3f}{:>7.3f}{:>7.3f}{:>2}{:>7.2f}{:>7.2f}{:>8.2f}{:>2}{:>7.3f}{:>7.3f}{:>7.3f}{:>2} {:>05d}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:^1}{:>3}{:>3}{:>3} {}"
+
+        # Convert raw to values
+        fsw = datetime.fromtimestamp(struct.unpack('d',fsw_time)[0],tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        fpgacnt = int.from_bytes(fpga_time,'little')
+        fpgaTemp = float(sum([self.boardDriver.houseKeeping.convertBytesToFPGATemperature(fpgaBytes[2:8][i : i + 2]) for i in range(0, 6, 2)])/3)
+        fpgaVCCInt = float(sum([self.boardDriver.houseKeeping.convertBytesToVCCInt(fpgaBytes[8:][i : i + 2]) for i in range(0, 6, 2)])/3)
+        ADCVals = [self.boardDriver.houseKeeping.convertBytesToADCVal(adcBytes[2:][i : i + 2]) for i in range(0,16,2)]
+        bbadc = []
+        if len(bbadc_bytes) == 2:
+            bbadc.append(self.boardDriver.houseKeeping.convertBytesToHVTemperature(bbadc_bytes[:2]))
+        bbadc = list(map(float, bbadc))
+
+        layerinfo = [self.counterBytes[i:i+14] for i in range(0,len(self.counterBytes),14)]
+        L0Frames = L0Idle = L0Wrong = L0Status = 'x'
+        L1Frames = L1Idle = L1Wrong = L1Status = 'x'
+        L2Frames = L2Idle = L2Wrong = L2Status = 'x'
+
+        for l in layerinfo:
+            if l[0] == 0:
+                L0Frames = int.from_bytes(l[2:5],'little')
+                L0Idle = int.from_bytes(l[6:9],'little')
+                L0Wrong = int.from_bytes(l[10:13],'little')
+                L0Status = f"{statusBytes[0]:02b}"
+            elif l[0] == 1:
+                L1Frames = int.from_bytes(l[2:5],'little')
+                L1Idle = int.from_bytes(l[6:9],'little')
+                L1Wrong = int.from_bytes(l[10:13],'little')
+                L1Status = f"{statusBytes[1]:02b}"
+            elif l[0] == 2:
+                L2Frames = int.from_bytes(l[2:5],'little')
+                L2Idle = int.from_bytes(l[6:9],'little')
+                L2Wrong = int.from_bytes(l[10:13],'little')
+                L2Status = f"{statusBytes[2]:02b}"
+
+        values = [fsw,fpgacnt,'|',fpgaTemp,ADCVals[3],ADCVals[2],ADCVals[1],'|',ADCVals[0]*2.,fpgaVCCInt,ADCVals[7]/0.0125,'|',ADCVals[4]/10.,ADCVals[5]/10.,ADCVals[6]/10.,'|',self.bufferSize,L0Frames,L0Idle,L0Wrong,L1Frames,L1Idle,L1Wrong,L2Frames,L2Idle,L2Wrong,'|',L0Status,L1Status,L2Status,bbadc]
+
+        if outputCount == 0:
+            print(header_format.format(*headers))
+            print(subheader_format.format(*subheaders))
+      
+        print(value_format.format(*values))
+
+    async def housekeeping(self, ofile, hk_period: int = 1, terminalPrint: bool = False):
+        try:
+            outputCount = 0
+            await self.boardDriver.houseKeeping.selectHKSPI(adc=1,dac=0)
+            while True:
+                # Measure data
+                fsw_time, fpga_time, fpgaBytes, adcBytes, statusBytes, bbadc_bytes = await self.getHKdata()
+                # Terminal Output:
+                if terminalPrint:
+                    self.printHK(fsw_time, fpga_time, fpgaBytes, adcBytes, statusBytes, bbadc_bytes, outputCount)
+                    outputCount = (outputCount + 1) % 31
+                # Write to file
+                ofile.write(fsw_time + fpga_time + adcBytes + fpgaBytes + self.bufferSize.to_bytes(2, "little") + self.counterBytes + statusBytes + bbadc_bytes)
+                ofile.flush()
+                # Sleep
+                await asyncio.sleep(hk_period)
+        except (KeyboardInterrupt, asyncio.CancelledError):
+            logger.info("[Ctrl+C] or task cancelled while in housekeeping loop - exiting.")
+        except Exception as e:
+            logger.error(f"Unexpected error in housekeeping: {e}")
+            raise e
+        finally:
+            await self.boardDriver.houseKeeping.selectHKSPI(adc=0,dac=0)
+    
+    async def setDAC(self, voltage: float):
         """
-        Calls housekeeping from TI ADC128S102 ADC. Loops over each of the 8 input channels.
-        Input is two bytes:
-        First 2 bits: ignored
-        Next 3 bits: Set Channel #
-        Last 11 bits: ignored
-
-        Shift register input style requires bytes to be read in left to right. May be fixed in future versions
+        Sets the DAC value
+        Configures HK SPI for the DAC and then back to ADC when done, so that the default state is always ADC coms
+        :param voltage: DAC voltage (in V)
         """
         assert isinstance(self.boardDriver, CMODBoard), (
             "No housekeeping exists on the Gecco board"
         )
         await self.boardDriver.houseKeeping.selectADC()
-
-        ## Loop over ADC Settings
-        for chan in range(0, 8):
-            bits = format(chan, "08b")
-            if flipped == True:
-                byte1 = int(bits[::-1], 2)  # this is a hex string is this ok?
+        if voltage < 0 or voltage > 3.3:
+           logging.error(f"DAC voltage={voltage} is out of range! Must be between 0 and 3.3 V")
+           return
+        async with self.lock:
+            await self.boardDriver.houseKeeping.configureHKSPI(adc=0, dac=1)
+            await self.boardDriver.houseKeeping.selectHKSPI(adc=0, dac=1)
+            if voltage == 0:
+                await self.boardDriver.houseKeeping.writeADCDACBytes([0x30,0x00]) # power down
             else:
-                byte1 = int(bits, 2)  # this is a hex string is this ok?
+                bytess = format(int((voltage/3.3)*2**12-1),'016b')
+                byte1 = int(bytess[0:8],2)
+                byte2 = int(bytess[8:16],2)
+                await self.boardDriver.houseKeeping.writeADCDACBytes([byte1,byte2])
+            await self.boardDriver.houseKeeping.configureHKSPI(adc=1, dac=0)
+            await self.boardDriver.houseKeeping.selectHKSPI(adc=1, dac=0)
 
-            await self.boardDriver.houseKeeping.writeADCDACBytes([byte1, 0x00])
-            adcBytesCount = await self.boardDriver.houseKeeping.getADCBytesCount()
-            adcBytes = await self.boardDriver.houseKeeping.readADCBytes(
-                adcBytesCount
-            )  # still need to output this from task
-            print(f"Got ADC bytes {adcBytes}")
+    async def rampHV(self, hv: float|None=None, timeout: float = 5):
+        """
+        Progressively ramps up or down the detectors High Voltage through DAC commands
+        :param hv: Target HV voltage in V. Will be clipped to 0-264V range
+        """
+        if hv is None: hv = self.lastHVset
+        endtime = time.time()+timeout
+        hvdiff = max(min(hv*0.0125, 3.3), 0) - self.lastHVset
+        logger.info(f"last HV={self.lastHVset}, diff={hvdiff}")
+        if abs(hvdiff) < 0.05:
+            logger.warning(f"HV already at {hv:.2f} V, skipping ramp")
+            return
+        sequence = [self.lastHVset + f * hvdiff for f in [0.25, 0.5, 0.75, 1]]
+        for hvset in sequence:
+            if time.time() > endtime:
+                logger.warning(f"Timeout of {timeout} seconds reached while ramping HV, stopping ramp")
+                break
+            logger.info(f"T={endtime-time.time()}: setting DAC to {hvset}")
+            await self.setDAC(hvset)
+            self.lastHVset = hvset
+            await asyncio.sleep(1)
+
 
     ###################### INTERNAL METHODS ###########################
 
@@ -768,7 +936,7 @@ class AstropixRun:
         try:  # Attempts to write to and read from a register
             ## Try to read the firmware ID and or Version
             fwId = await self.boardDriver.readFirmwareID()
-            logger.info("Reading FWID successful: %s", fwId)
+            logger.info("Reading FWID successful: %x", fwId)
             # self.nexys.write_register(0x09, 0x55, True)
             # self.nexys.read_register(0x09)
             # self.nexys.spi_reset()
@@ -776,11 +944,6 @@ class AstropixRun:
         except Exception as e:
             logger.error("Testing FPGA I/O Failed, is the FW flashed?")
             raise RuntimeError("Could not read or write from FW,  is the FW flashed?")
-
-    # progress bar
-    def _wait_progress(self, seconds: int):
-        for _ in tqdm(range(seconds), desc=f"Wait {seconds} s"):
-            time.sleep(1)
 
     # Check of general functionality esp of SPI lines, as inspired from documentation
     async def functionalityCheck(self, holdBool: bool = True):

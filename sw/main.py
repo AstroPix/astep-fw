@@ -6,7 +6,6 @@ Author: Adrien Laviron, adrien.laviron@nasa.gov
 
 import argparse
 import asyncio
-from bitstring import BitArray
 import os
 import sys
 import time
@@ -21,12 +20,16 @@ from astropixrun import AstropixRun
 #######################################################
 #################### MAIN FUNCTION ####################
 
-
 async def main(args):
     arun = AstropixRun(args.fpgaxml)
     # Open connexion to FPGA board
     await arun.open_fpga() # Gecco or CMOD selected from the fpgaxml config file
     await arun.fpga_configure_chipversion()
+    # Ramp up HV
+    if args.HVup is not None and arun.board == "cmod":
+        hvup_task = asyncio.create_task(arun.rampHV(args.HVup, timeout = 5))
+        await hvup_task
+    # Configure detectors
     await arun.fpga_configure_clocks()
     arun.load_yaml(args.yaml, args.chipsPerRow)
     await arun.fpga_configure_autoread_keepalive()
@@ -37,36 +40,49 @@ async def main(args):
         await arun.init_injection(layer=args.inject[0], chip=args.inject[1], inj_voltage=args.vinj)
     if args.analog:
         arun.cfg_enable_analog(*args.analog)  # Also turn that pixel on (just in case)
+    logger.info("Uploading chips configuration.")
     await arun.chips_reset_configure()
     await arun.buffer_flush()
+
+    # Wait for HV before starting data acquisition
+    #if args.HVup is not None: await hvup_task
+    #while hvup_task is not None and not hvup_task.done():
+        #logging.info("Waiting for HV ...")
+        #await asyncio.sleep(.5)
+    #if hvup_task is not None: hvup_task.cancel()
+    #while not hvup_task.done(): time.sleep(.1)
     await arun.chips_enable_readout()
-
-    # Main loop here
-    end_time = float("inf") if args.runTime is None else time.time() + (args.runTime * 60.0)
-    run = time.time() < end_time
-    ofile = open("{}.bin".format(args.outputPrefix), "wb")
     if args.inject: await arun.start_injection()
-    
-    while run:
-        try:
-            # Read data
-            buff, readout = await arun.get_readout(args.readout)
-            # Output data
-            if len(readout) > 0:
-                ofile.write(readout)
-            print(f"  {buff:05d}  ", end="\r")
-            # Check time
-            run = time.time() < end_time
-        except (KeyboardInterrupt, asyncio.CancelledError):
-            logger.info("[Ctrl+C] while in main loop - exiting.")
-            run = False
+    # Configure and start housekeeping
+    if arun.do_housekeeping:
+        await arun.config_adchk()
+        await arun.config_fpgahk()
+        hk_period = 1 if args.hkPeriod is None else int(args.hkPeriod) # in seconds
+        ofile_hk = open("{}_hk.bin".format(args.outputPrefix),"wb")
+        hk_task = asyncio.create_task(arun.housekeeping(ofile=ofile_hk, hk_period=hk_period, terminalPrint=True))
+    # Start data acquisition
+    ofile = open("{}.bin".format(args.outputPrefix), "wb")
+    data_task = asyncio.create_task(arun.readout_loop(args.readout,ofile))
 
+    # # Runtime
+    try:
+        if args.runTime: await asyncio.sleep(args.runTime * 60.0)
+        else: await asyncio.Event().wait()
+    except (KeyboardInterrupt, asyncio.CancelledError):
+            logger.info("[Ctrl+C] while collecting data - exiting.")
+    
+    # # Finish data collection
+    if arun.do_housekeeping: hk_task.cancel()
+    data_task.cancel()
+
+    # Closeout
     await arun.chips_disable_readout()
     if args.inject: await arun.stop_injection()
-    await arun.fpga_close_connection()
+    if args.HVdown: hvdown_task = asyncio.create_task(arun.rampHV(0.))
     ofile.close()
-
-
+    ofile_hk.close()
+    if args.HVdown: await hvdown_task
+    await arun.fpga_close_connection()
 
 #######################################################
 #################### TOP LEVEL ########################
@@ -186,6 +202,30 @@ if __name__ == "__main__":
         default=None,
         type=int,
         help="Specify injection voltage (in mV). DEFAULT: value in config ",
+    )
+
+    # Options related to housekeeping
+    parser.add_argument(
+        "-hk",
+        "--hkPeriod",
+        action="store",
+        default=None,
+        type=int,
+        help="Set period of housekeeping loop output in seconds. Default: 1 second",
+    )
+
+    parser.add_argument(
+        "--HVup",
+        action="store",
+        type=float,
+        default=None,
+        help="Ramp HV up to set voltage before acquiring data. Default: None"
+    )
+    parser.add_argument(
+        "--HVdown",
+        action="store_true",
+        default=False,
+        help="Ramp HV down after data acquisition. Default: False"
     )
 
     args = parser.parse_args()

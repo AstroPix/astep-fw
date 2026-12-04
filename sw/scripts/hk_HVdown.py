@@ -27,7 +27,8 @@ async def callHK(lsbFirst=True): # adding a setting that can change the byte ord
     Shift register input style requires bytes to be read in left to right. May be fixed in future versions
     """
     ## Open UART Driver for CMOD
-    driver = drivers.boards.getCMODUartDriver("COM6")
+    #driver = drivers.boards.getCMODUartDriver("COM6")
+    driver = drivers.boards.getCMODSPIDriver("/dev/spidev1.0","/dev/gpiochip2",19)
     await driver.open() #does the driver need to be closed between reads?
     await driver.houseKeeping.selectADC()
     
@@ -74,8 +75,8 @@ async def setHV(lsbFirst=False,setVoltage=0): # adding a setting that can change
     ## Open UART Driver for CMOD
     driver = drivers.boards.getCMODUartDriver("COM6")
     await driver.open() #does the driver need to be closed between reads?
-    await driver.houseKeeping.configureSPI(adc=0,dac=1) 
-    await driver.houseKeeping.selectSPI(adc=0,dac=1)
+    await driver.houseKeeping.configureHKSPI(adc=0,dac=1)
+    await driver.houseKeeping.selectHKSPI(adc=0,dac=1)
 
     #defaulting with Power-down with Hi-Z at the moment
     if setVoltage == 0 and lsbFirst == True:
@@ -92,7 +93,7 @@ async def setHV(lsbFirst=False,setVoltage=0): # adding a setting that can change
             byte1 = int(bytess[0:8],2)
             byte2 = int(bytess[8:16],2)
     
-        await driver.houseKeeping.selectSPI(adc=0,dac=1)
+        await driver.houseKeeping.selectHKSPI(adc=0,dac=1)
         await driver.houseKeeping.writeADCDACBytes([byte1,byte2])
 
     await driver.close()
