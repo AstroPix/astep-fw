@@ -43,18 +43,10 @@ async def main(args):
     logger.info("Uploading chips configuration.")
     await arun.chips_reset_configure()
     await arun.buffer_flush()
-
-    # Wait for HV before starting data acquisition
-    #if args.HVup is not None: await hvup_task
-    #while hvup_task is not None and not hvup_task.done():
-        #logging.info("Waiting for HV ...")
-        #await asyncio.sleep(.5)
-    #if hvup_task is not None: hvup_task.cancel()
-    #while not hvup_task.done(): time.sleep(.1)
     await arun.chips_enable_readout()
     if args.inject: await arun.start_injection()
     # Configure and start housekeeping
-    if arun.do_housekeeping:
+    if arun.do_housekeeping():
         await arun.config_adchk()
         await arun.config_fpgahk()
         hk_period = 1 if args.hkPeriod is None else int(args.hkPeriod) # in seconds
@@ -72,16 +64,17 @@ async def main(args):
             logger.info("[Ctrl+C] while collecting data - exiting.")
     
     # # Finish data collection
-    if arun.do_housekeeping: hk_task.cancel()
+    if arun.do_housekeeping(): hk_task.cancel()
     data_task.cancel()
 
     # Closeout
     await arun.chips_disable_readout()
     if args.inject: await arun.stop_injection()
-    if args.HVdown: hvdown_task = asyncio.create_task(arun.rampHV(0.))
+    if args.HVdown and arun.board == "cmod":
+        hvdown_task = asyncio.create_task(arun.rampHV(0.))
+        await hvdown_task
     ofile.close()
-    ofile_hk.close()
-    if args.HVdown: await hvdown_task
+    if arun.do_housekeeping(): ofile_hk.close()
     await arun.fpga_close_connection()
 
 #######################################################

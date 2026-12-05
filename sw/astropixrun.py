@@ -44,10 +44,9 @@ class AstropixRun:
         self.config.find("chipversion").attrib["value"] = int(self.config.find("chipversion").attrib["value"])
         self.config.find("SR").attrib["value"] = self.config.find("SR").attrib["value"]=="True"  # define how to configure. If True, shift registers. If False, SPI.
         self.board = self.config.find("fpga").attrib["value"]
-        self.do_housekeeping = self.config.find("housekeeping") is not None
         self.lock = asyncio.Lock()
         #Housekeeping fields
-        if self.do_housekeeping:
+        if self.do_housekeeping():
             self.counterBytes = bytes(42)
             if "BBADC" in self.config.find("housekeeping").attrib:
                 self.hk_BBADC = [int(e) for e in self.config.find("housekeeping").attrib["BBADC"]]
@@ -738,19 +737,19 @@ class AstropixRun:
 
     ################## Housekeeping ############################
     async def config_adchk(self, flush: bool = True):
-        # Configure housekeeping spi frequency and CPOL/CPHA settings
-        if self.config.find("housekeeping") is None:
-            spifreq = 10000000
-        else:
-            spifreq = self.config.find("housekeeping").attrib["SPIfreq"]
-        await self.boardDriver.configureHKSPIFrequency(targetFrequencyHz=int(spifreq),flush=flush)
-        await self.boardDriver.houseKeeping.configureHKSPI(adc=1,dac=0)
+        if self.board == "cmod":
+            # Configure housekeeping spi frequency and CPOL/CPHA settings
+            if self.config.find("housekeeping") is None:
+                spifreq = 10000000
+            else:
+                spifreq = self.config.find("housekeeping").attrib["SPIfreq"]
+            await self.boardDriver.configureHKSPIFrequency(targetFrequencyHz=int(spifreq),flush=flush)
+            await self.boardDriver.houseKeeping.configureHKSPI(adc=1,dac=0)
+            # Empty stale housekeeping SPI Buffer:
+            adcBytesCount = await self.boardDriver.houseKeeping.getADCBytesCount()
+            if adcBytesCount > 0: await self.boardDriver.houseKeeping.readADCBytes(adcBytesCount)
 
-        # Empty stale housekeeping SPI Buffer:
-        adcBytesCount = await self.boardDriver.houseKeeping.getADCBytesCount()
-        if adcBytesCount > 0: await self.boardDriver.houseKeeping.readADCBytes(adcBytesCount)
-
-    async def config_fpgahk(self, flush: bool = True):
+    async def config_fpgahk(self):
         # Reset FPGA Statistics Counters
         for layer in self.boardDriver.asics.keys():
             await self.boardDriver.resetLayerStatCounters(layer)
@@ -774,18 +773,19 @@ class AstropixRun:
             for layer in self.boardDriver.asics.keys():
                 self.counterBytes.extend(await self.boardDriver.getLayerStatCounters(layer))
                 statusBytes.extend(await self.boardDriver.getLayerStatusRaw(layer))
-            
-            # ADC Housekeeping:
-            ########################################################
-            # Request all ADC Channels
-            for chan in range(8):
-                byte1 = int(format(chan<<3,'08b'),2)
-                await self.boardDriver.houseKeeping.writeADCDACBytes([byte1,0x00])
 
-            # Read all hk fifo data at once
-            adcBytesCount = await self.boardDriver.houseKeeping.getADCBytesCount()
-            adcBytes = bytearray([16,16]) #2-byte syncword (\x10\x10)
-            adcBytes.extend(await self.boardDriver.houseKeeping.readADCBytes(adcBytesCount))
+            if self.board == "cmod":
+                # ADC Housekeeping:
+                ########################################################
+                # Request all ADC Channels
+                for chan in range(8):
+                    byte1 = int(format(chan<<3,'08b'),2)
+                    await self.boardDriver.houseKeeping.writeADCDACBytes([byte1,0x00])
+                # Read all hk fifo data at once
+                adcBytesCount = await self.boardDriver.houseKeeping.getADCBytesCount()
+                adcBytes = bytearray([16,16]) #2-byte syncword (\x10\x10)
+                adcBytes.extend(await self.boardDriver.houseKeeping.readADCBytes(adcBytesCount))
+            else: adcBytes = bytearray()
 
             # Time Information
             ########################################################
@@ -804,46 +804,61 @@ class AstropixRun:
 
     def printHK(self, fsw_time, fpga_time, fpgaBytes, adcBytes, statusBytes, bbadc_bytes, outputCount):
         # Terminal Output Formatting: Can likely move elsewhere
-        header_format = "{:<21}{:<14}{:^28}{:^28}{:^20}{:^100}{:^10}{}"
-        subheader_format = "{:>35}{:^7}{:^7}{:^7}{:^7}{:^1}{:^9}{:^7}{:^7}{:^1}{:^8}{:^7}{:^7}{:^1}{:>6}{:>5}{:>5}{:>10}{:>10}{:>5}{:>5}{:>10}{:>10}{:>5}{:>5}{:>10}{:>10}{:^1}{:>3}{:>3}{:>3}"
-        headers = ['Time(UTC)','FPGA Counter','Temperature (C)', 'Voltage (V)','Current (A)', 'Layer Statistics', 'Status', 'BB ADC']
-        subheaders = ['|','FPGA','Layer0','Layer1','Layer2','|','SecVolt','VCCInt','HV','|','Layer0','Layer1','Layer2','|','Buffer','L0:','F','I','W','L1:','F','I','W','L2:','F','I','W','|','L0','L1','L2']
-        value_format = "{:<21}{:<13}{:<1}{:>6.2f}{:>7.3f}{:>7.3f}{:>7.3f}{:>2}{:>7.2f}{:>7.2f}{:>8.2f}{:>2}{:>7.3f}{:>7.3f}{:>7.3f}{:>2} {:>05d}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:^1}{:>3}{:>3}{:>3} {}"
+        if self.board == "cmod":
+            header_format = "{:<21}{:<14}{:^28}{:^28}{:^20}{:^100}{:^10}{}"
+            subheader_format = "{:>35}{:^7}{:^7}{:^7}{:^7}{:^1}{:^9}{:^7}{:^7}{:^1}{:^8}{:^7}{:^7}{:^1}{:>6}{:>5}{:>5}{:>10}{:>10}{:>5}{:>5}{:>10}{:>10}{:>5}{:>5}{:>10}{:>10}{:^1}{:>3}{:>3}{:>3}"
+            headers = ['Time(UTC)','FPGA Counter','Temperature (C)', 'Voltage (V)','Current (A)', 'Layer Statistics', 'Status', 'BB ADC']
+            subheaders = ['|','FPGA','Layer0','Layer1','Layer2','|','SecVolt','VCCInt','HV','|','Layer0','Layer1','Layer2','|','Buffer','L0:','F','I','W','L1:','F','I','W','L2:','F','I','W','|','L0','L1','L2']
+            value_format = "{:<21}{:<13}{:<1}{:>6.2f}{:>7.3f}{:>7.3f}{:>7.3f}{:>2}{:>7.2f}{:>7.2f}{:>8.2f}{:>2}{:>7.3f}{:>7.3f}{:>7.3f}{:>2} {:>05d}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:^1}{:>3}{:>3}{:>3} {}"
+        else:
+            header_format = "{:<21}{:<14}{:^28}{:^7}{:^35}"
+            subheader_format = "{:>35}{:^16}{:^12}{:<2}{:^7}{:>10}{:>10}{:>10}{:>8}"
+            headers = ['Time(UTC)','FPGA Counter',"FPGA core", "Buffer", "Readout status"]
+            subheaders = ['|',"Temperature (C)", "Voltage (V)", "|", "(Bytes)", "Frames", "Idle", "Wrong", "Status"]
+            value_format = "{:<21}{:<13}{:<1}{:>6.2f}{:>7.2f}{:<2}{:05d}{:>10}{:>10}{:>10}{:>8}"
 
         # Convert raw to values
         fsw = datetime.fromtimestamp(struct.unpack('d',fsw_time)[0],tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         fpgacnt = int.from_bytes(fpga_time,'little')
         fpgaTemp = float(sum([self.boardDriver.houseKeeping.convertBytesToFPGATemperature(fpgaBytes[2:8][i : i + 2]) for i in range(0, 6, 2)])/3)
         fpgaVCCInt = float(sum([self.boardDriver.houseKeeping.convertBytesToVCCInt(fpgaBytes[8:][i : i + 2]) for i in range(0, 6, 2)])/3)
-        ADCVals = [self.boardDriver.houseKeeping.convertBytesToADCVal(adcBytes[2:][i : i + 2]) for i in range(0,16,2)]
-        bbadc = []
-        if len(bbadc_bytes) == 2:
-            bbadc.append(self.boardDriver.houseKeeping.convertBytesToHVTemperature(bbadc_bytes[:2]))
-        bbadc = list(map(float, bbadc))
-
-        layerinfo = [self.counterBytes[i:i+14] for i in range(0,len(self.counterBytes),14)]
-        L0Frames = L0Idle = L0Wrong = L0Status = 'x'
-        L1Frames = L1Idle = L1Wrong = L1Status = 'x'
-        L2Frames = L2Idle = L2Wrong = L2Status = 'x'
-
-        for l in layerinfo:
-            if l[0] == 0:
-                L0Frames = int.from_bytes(l[2:5],'little')
-                L0Idle = int.from_bytes(l[6:9],'little')
-                L0Wrong = int.from_bytes(l[10:13],'little')
-                L0Status = f"{statusBytes[0]:02b}"
-            elif l[0] == 1:
-                L1Frames = int.from_bytes(l[2:5],'little')
-                L1Idle = int.from_bytes(l[6:9],'little')
-                L1Wrong = int.from_bytes(l[10:13],'little')
-                L1Status = f"{statusBytes[1]:02b}"
-            elif l[0] == 2:
-                L2Frames = int.from_bytes(l[2:5],'little')
-                L2Idle = int.from_bytes(l[6:9],'little')
-                L2Wrong = int.from_bytes(l[10:13],'little')
-                L2Status = f"{statusBytes[2]:02b}"
-
-        values = [fsw,fpgacnt,'|',fpgaTemp,ADCVals[3],ADCVals[2],ADCVals[1],'|',ADCVals[0]*2.,fpgaVCCInt,ADCVals[7]/0.0125,'|',ADCVals[4]/10.,ADCVals[5]/10.,ADCVals[6]/10.,'|',self.bufferSize,L0Frames,L0Idle,L0Wrong,L1Frames,L1Idle,L1Wrong,L2Frames,L2Idle,L2Wrong,'|',L0Status,L1Status,L2Status,bbadc]
+        if self.board == "cmod":
+            ADCVals = [self.boardDriver.houseKeeping.convertBytesToADCVal(adcBytes[2:][i : i + 2]) for i in range(0,16,2)]
+            bbadc = []
+            if len(bbadc_bytes) == 2:
+                bbadc.append(self.boardDriver.houseKeeping.convertBytesToHVTemperature(bbadc_bytes[:2]))
+            bbadc = list(map(float, bbadc))
+            layerinfo = [self.counterBytes[i:i+14] for i in range(0,len(self.counterBytes),14)]
+            L0Frames = L0Idle = L0Wrong = L0Status = 'x'
+            L1Frames = L1Idle = L1Wrong = L1Status = 'x'
+            L2Frames = L2Idle = L2Wrong = L2Status = 'x'
+            for l in layerinfo:
+                if l[0] == 0:
+                    L0Frames = int.from_bytes(l[2:5],'little')
+                    L0Idle = int.from_bytes(l[6:9],'little')
+                    L0Wrong = int.from_bytes(l[10:13],'little')
+                    L0Status = f"{statusBytes[0]:02b}"
+                elif l[0] == 1:
+                    L1Frames = int.from_bytes(l[2:5],'little')
+                    L1Idle = int.from_bytes(l[6:9],'little')
+                    L1Wrong = int.from_bytes(l[10:13],'little')
+                    L1Status = f"{statusBytes[1]:02b}"
+                elif l[0] == 2:
+                    L2Frames = int.from_bytes(l[2:5],'little')
+                    L2Idle = int.from_bytes(l[6:9],'little')
+                    L2Wrong = int.from_bytes(l[10:13],'little')
+                    L2Status = f"{statusBytes[2]:02b}"
+            values = [fsw,fpgacnt,'|',fpgaTemp,ADCVals[3],ADCVals[2],ADCVals[1],'|',ADCVals[0]*2.,fpgaVCCInt,ADCVals[7]/0.0125,'|',ADCVals[4]/10.,ADCVals[5]/10.,ADCVals[6]/10.,'|',self.bufferSize,L0Frames,L0Idle,L0Wrong,L1Frames,L1Idle,L1Wrong,L2Frames,L2Idle,L2Wrong,'|',L0Status,L1Status,L2Status,bbadc]
+        else:
+            if len(self.counterBytes) == 14:
+                NFrames = int.from_bytes(self.counterBytes[2:5], "little")
+                NIdle = int.from_bytes(self.counterBytes[2:5], "little")
+                NWrong = int.from_bytes(self.counterBytes[2:5], "little")
+                ReadoutStatus = f"{statusBytes[0]:02b}"
+            else:
+                NFrames = NIdle = NWrong = 0
+                ReadoutStatus = "x"
+            values = [fsw, fpgacnt, "|", fpgaTemp, fpgaVCCInt, "|", self.bufferSize, NFrames, NIdle, NWrong, ReadoutStatus]
 
         if outputCount == 0:
             print(header_format.format(*headers))
@@ -925,6 +940,11 @@ class AstropixRun:
 
 
     ###################### INTERNAL METHODS ###########################
+
+    async def do_housekeeping(self):
+        """ Returns whether to perform housekeeping tasks for AstropixRun users
+        """
+        return self.config.find("housekeeping") is not None
 
     # Below here are internal methods used for constructing things and testing
 
