@@ -944,7 +944,7 @@ class AstropixRun:
 
     ###################### INTERNAL METHODS ###########################
 
-    async def do_housekeeping(self):
+    def do_housekeeping(self):
         """ Returns whether to perform housekeeping tasks for AstropixRun users
         """
         return self.config.find("housekeeping") is not None
