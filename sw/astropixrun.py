@@ -811,11 +811,11 @@ class AstropixRun:
             subheaders = ['|','FPGA','Layer0','Layer1','Layer2','|','SecVolt','VCCInt','HV','|','Layer0','Layer1','Layer2','|','Buffer','L0:','F','I','W','L1:','F','I','W','L2:','F','I','W','|','L0','L1','L2']
             value_format = "{:<21}{:<13}{:<1}{:>6.2f}{:>7.3f}{:>7.3f}{:>7.3f}{:>2}{:>7.2f}{:>7.2f}{:>8.2f}{:>2}{:>7.3f}{:>7.3f}{:>7.3f}{:>2} {:>05d}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:^1}{:>3}{:>3}{:>3} {}"
         else:
-            header_format = "{:<21}{:<14}{:^28}{:^7}{:^35}"
+            header_format = "{:<21}{:<14}{:^28}{:^11}{:^35}"
             subheader_format = "{:>35}{:^16}{:^12}{:<2}{:^7}{:>10}{:>10}{:>10}{:>8}"
             headers = ['Time(UTC)','FPGA Counter',"FPGA core", "Buffer", "Readout status"]
             subheaders = ['|',"Temperature (C)", "Voltage (V)", "|", "(Bytes)", "Frames", "Idle", "Wrong", "Status"]
-            value_format = "{:<21}{:<13}{:<1}{:>6.2f}{:>7.2f}{:<2}{:05d}{:>10}{:>10}{:>10}{:>8}"
+            value_format = "{:<21}{:<13}{:<1}{:>15.2f}{:>12.2f}{:^3} {:05d}{:>10}{:>10}{:>10}{:>8}"
 
         # Convert raw to values
         fsw = datetime.fromtimestamp(struct.unpack('d',fsw_time)[0],tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
