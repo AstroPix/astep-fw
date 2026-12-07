@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 
 import pandas as pd
 from tqdm import tqdm
+import asyncio
 
 import drivers.astep.serial
 import drivers.astropix.decode
@@ -181,7 +182,7 @@ class AstropixRun:
                 )
         except FileNotFoundError as e:
             logger.error(
-                "Config File %s was not found, pass the name of a config file from the scripts/config folder", ymlpath
+                "Config File %s was not found, pass the name of a config file from the scripts/config folder", y
             )
             raise e
         self.layerlst = self.boardDriver.asics.keys()
@@ -672,12 +673,13 @@ class AstropixRun:
             for layer in self.layerlst:
                 await self.boardDriver.writeSPIBytesToLane(lane=layer, bytes=[0x00] * 50)
         bufferSize = await self.boardDriver.readoutGetBufferSize()
-        print("A", type(bufferSize), bufferSize)
-        if counts is None and bufferSize > 10:
-            readout = await self.boardDriver.readoutReadBytes(bufferSize)
-        elif counts is not None:
-            readout = await self.boardDriver.readoutReadBytes(counts)
-        else: readout = []
+        if bufferSize > 10:
+            if counts is None:
+                readout = await self.boardDriver.readoutReadBytes(bufferSize)
+            else:
+                readout = await self.boardDriver.readoutReadBytes(counts)
+        else:
+            readout = []
         return bufferSize, readout
     
     async def get_buffer(self):
@@ -740,7 +742,7 @@ class AstropixRun:
         assert isinstance(self.boardDriver, CMODBoard), (
             "No housekeeping exists on the Gecco board"
         )
-        await driver.houseKeeping.selectADC()
+        await self.boardDriver.houseKeeping.selectADC()
 
         ## Loop over ADC Settings
         for chan in range(0, 8):
@@ -750,9 +752,9 @@ class AstropixRun:
             else:
                 byte1 = int(bits, 2)  # this is a hex string is this ok?
 
-            await driver.houseKeeping.writeADCDACBytes([byte1, 0x00])
-            adcBytesCount = await driver.houseKeeping.getADCBytesCount()
-            adcBytes = await driver.houseKeeping.readADCBytes(
+            await self.boardDriver.houseKeeping.writeADCDACBytes([byte1, 0x00])
+            adcBytesCount = await self.boardDriver.houseKeeping.getADCBytesCount()
+            adcBytes = await self.boardDriver.houseKeeping.readADCBytes(
                 adcBytesCount
             )  # still need to output this from task
             print(f"Got ADC bytes {adcBytes}")

@@ -1,10 +1,10 @@
 <?xml version="1.0"?>
 <fpga_config>
+  <SR value="False"/>
+  <chipversion value="3"/>
   <fpga value="cmod"/>
   <protocol value="uart"/>
   <port value="COM6"/>
-  <chipversion value="3"/>
-  <SR value="False"/>
   <FPGATSfreq value="1000000"/>
   <useTLU value="False"/>
   <SPIfreq value="1000000"/>
