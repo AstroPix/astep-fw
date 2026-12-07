@@ -866,7 +866,10 @@ class AstropixRun:
       
         print(value_format.format(*values))
 
-    async def housekeeping(self, ofile, hk_period: int = 1, terminalPrint: bool = False):
+    async def housekeeping(self, ofile, hk_period: int|None = None, terminalPrint: bool = False):
+        if hk_period is None:
+            if self.config.find("housekeeping") is not None and "period" in self.config.find("housekeeping").attrib.keys(): hk_period = float(self.config.find("housekeeping").attrib["period"])
+            else: hk_period = 1
         try:
             outputCount = 0
             await self.boardDriver.houseKeeping.selectHKSPI(adc=1,dac=0)

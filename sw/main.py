@@ -49,7 +49,7 @@ async def main(args):
     if arun.do_housekeeping():
         await arun.config_adchk()
         await arun.config_fpgahk()
-        hk_period = 1 if args.hkPeriod is None else int(args.hkPeriod) # in seconds
+        hk_period = None if args.hkPeriod is None else int(args.hkPeriod) # in seconds
         ofile_hk = open("{}_hk.bin".format(args.outputPrefix),"wb")
         hk_task = asyncio.create_task(arun.housekeeping(ofile=ofile_hk, hk_period=hk_period, terminalPrint=True))
     # Start data acquisition
