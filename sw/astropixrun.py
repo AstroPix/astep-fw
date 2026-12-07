@@ -673,8 +673,11 @@ class AstropixRun:
             for layer in self.layerlst:
                 await self.boardDriver.writeSPIBytesToLane(lane=layer, bytes=[0x00] * 50)
         bufferSize = await self.boardDriver.readoutGetBufferSize()
-        if counts is None and bufferSize > 10:
-            readout = await self.boardDriver.readoutReadBytes(bufferSize)
+        if counts is None:
+            if bufferSize > 10:
+                readout = await self.boardDriver.readoutReadBytes(bufferSize)
+            else:
+                readout = []
         else:
             readout = await self.boardDriver.readoutReadBytes(counts)
         return bufferSize, readout
