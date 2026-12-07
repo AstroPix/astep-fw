@@ -897,13 +897,10 @@ class AstropixRun:
       
         print(value_format.format(*values))
 
-        # old print statements
-        #print(f"FPGA:  Temperature {fpgaTemp:.2f} C | VCCInt {fpgaVCCInt:.2f} V")
-        #print(f"ADC:  CH0:Layer2Temp {ADCVals[1]:.3f} C | CH1:Layer1Temp {ADCVals[2]:.3f} C | CH2:Layer0Temp {ADCVals[3]:.3f} C | CH3:Layer0Curr {ADCVals[4]/10.:.3f} A | CH4:Layer1Curr {ADCVals[5]/10.:.3f} A | CH5:Layer2Curr {ADCVals[6]/10.:.3f} A | CH6:HVMon {ADCVals[7]/0.0125:.3f} V | CH7:SecVoltage {ADCVals[0]*2.:.3f} V")
-        #print(f"Layer {layerBytes[0]}:  Data Frames {toInt(layerBytes[2:5])} | Idle Bytes {toInt(layerBytes[6:9])} | Wrong Frames {toInt(layerBytes[10:13])}")
-        #toInt = self.boardDriver.convertBytesToCounter
-
-    async def housekeeping(self, ofile, hk_period: int = 1, terminalPrint: bool = False):
+    async def housekeeping(self, ofile, hk_period: int|None = None, terminalPrint: bool = False):
+        if hk_period is None:
+            if self.config.find("housekeeping") is not None and "period" in self.config.find("housekeeping").attrib.keys(): hk_period = float(self.config.find("housekeeping").attrib["period"])
+            else: hk_period = 1
         try:
             outputCount = 0
             await self.boardDriver.houseKeeping.selectHKSPI(adc=1,dac=0)
