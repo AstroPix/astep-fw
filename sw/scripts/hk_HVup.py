@@ -29,7 +29,7 @@ async def callHK(lsbFirst=True): # adding a setting that can change the byte ord
     ## Open UART Driver for CMOD
     driver = drivers.boards.getCMODUartDriver("COM6")
     await driver.open() #does the driver need to be closed between reads?
-    await driver.houseKeeping.selectADC()
+    await driver.houseKeeping.selectHKSPI(adc=1, dac=0)
     
     ## Loop over ADC Settings
     for chan in range(0,8):

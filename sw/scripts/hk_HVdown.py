@@ -30,7 +30,7 @@ async def callHK(lsbFirst=True): # adding a setting that can change the byte ord
     #driver = drivers.boards.getCMODUartDriver("COM6")
     driver = drivers.boards.getCMODSPIDriver("/dev/spidev1.0","/dev/gpiochip2",19)
     await driver.open() #does the driver need to be closed between reads?
-    await driver.houseKeeping.selectADC()
+    await driver.houseKeeping.selectHKSPI(adc=1, dac=0)
     
     ## Loop over ADC Settings
     for chan in range(0,8):

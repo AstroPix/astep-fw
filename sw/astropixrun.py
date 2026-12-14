@@ -902,7 +902,6 @@ class AstropixRun:
         assert isinstance(self.boardDriver, CMODBoard), (
             "No housekeeping exists on the Gecco board"
         )
-        await self.boardDriver.houseKeeping.selectADC()
         if voltage < 0 or voltage > 3.3:
            logging.error(f"DAC voltage={voltage} is out of range! Must be between 0 and 3.3 V")
            return

@@ -29,48 +29,50 @@ async def main(args):
     if args.HVup is not None and arun.board == "cmod":
         hvup_task = asyncio.create_task(arun.rampHV(args.HVup, timeout = 5))
         await hvup_task
-    # Configure detectors
-    await arun.fpga_configure_clocks()
-    arun.load_yaml(args.yaml, args.chipsPerRow)
-    await arun.fpga_configure_autoread_keepalive()
-    await arun.update_pixThreshold(vthreshold=args.threshold)
-    if args.inject:
-        arun.cfg_enable_pixel(*args.inject)
-        arun.cfg_enable_injection(*args.inject)
-        await arun.init_injection(layer=args.inject[0], chip=args.inject[1], inj_voltage=args.vinj)
-    if args.analog:
-        arun.cfg_enable_analog(*args.analog)  # Also turn that pixel on (just in case)
-    logger.info("Uploading chips configuration.")
-    await arun.chips_reset_configure()
-    await arun.buffer_flush()
-    await arun.chips_enable_readout()
-    if args.inject: await arun.start_injection()
-    # Configure and start housekeeping
-    if arun.do_housekeeping():
-        await arun.config_adchk()
-        await arun.config_fpgahk()
-        hk_period = None if args.hkPeriod is None else int(args.hkPeriod) # in seconds
-        ofile_hk = open("{}_hk.bin".format(args.outputPrefix),"wb")
-        hk_task = asyncio.create_task(arun.housekeeping(ofile=ofile_hk, hk_period=hk_period, terminalPrint=True))
-    # Start data acquisition
-    ofile = open("{}.bin".format(args.outputPrefix), "wb")
-    data_task = asyncio.create_task(arun.readout_loop(args.readout,ofile))
+    if args.runTime is not None and args.runTime > 0:
+        # Configure detectors
+        await arun.fpga_configure_clocks()
+        arun.load_yaml(args.yaml, args.chipsPerRow)
+        await arun.fpga_configure_autoread_keepalive()
+        await arun.update_pixThreshold(vthreshold=args.threshold)
+        if args.inject:
+            arun.cfg_enable_pixel(*args.inject)
+            arun.cfg_enable_injection(*args.inject)
+            await arun.init_injection(layer=args.inject[0], chip=args.inject[1], inj_voltage=args.vinj)
+        if args.analog:
+            arun.cfg_enable_analog(*args.analog)  # Also turn that pixel on (just in case)
+        logger.info("Uploading chips configuration.")
+        await arun.chips_reset_configure()
+        await arun.buffer_flush()
+        await arun.chips_enable_readout()
+        if args.inject: await arun.start_injection()
+        # Configure and start housekeeping
+        if arun.do_housekeeping():
+            await arun.config_adchk()
+            await arun.config_fpgahk()
+            hk_period = None if args.hkPeriod is None else int(args.hkPeriod) # in seconds
+            ofile_hk = open("{}_hk.bin".format(args.outputPrefix),"wb")
+            hk_task = asyncio.create_task(arun.housekeeping(ofile=ofile_hk, hk_period=hk_period, terminalPrint=True))
+        # Start data acquisition
+        ofile = open("{}.bin".format(args.outputPrefix), "wb")
+        data_task = asyncio.create_task(arun.readout_loop(args.readout,ofile))
 
-    # # Runtime
-    try:
-        if args.runTime: await asyncio.sleep(args.runTime * 60.0)
-        else: await asyncio.Event().wait()
-    except (KeyboardInterrupt, asyncio.CancelledError):
-            logger.info("[Ctrl+C] while collecting data - exiting.")
-    
-    # # Finish data collection
-    if arun.do_housekeeping(): hk_task.cancel()
-    data_task.cancel()
+        # # Runtime
+        try:
+            if args.runTime is not None: await asyncio.sleep(args.runTime * 60.0)
+            else: await asyncio.Event().wait()
+        except (KeyboardInterrupt, asyncio.CancelledError):
+                logger.info("[Ctrl+C] while collecting data - exiting.")
+        
+        # # Finish data collection
+        if arun.do_housekeeping(): hk_task.cancel()
+        data_task.cancel()
 
-    # Closeout
-    await arun.chips_disable_readout()
-    if args.inject: await arun.stop_injection()
-    if args.HVdown and arun.board == "cmod":
+        # Closeout
+        await arun.chips_disable_readout()
+        if args.inject: await arun.stop_injection()
+    if args.HVdown is not None and arun.board == "cmod":
+        arun.lastHVset = args.HVdown*0.0125
         hvdown_task = asyncio.create_task(arun.rampHV(0.))
         await hvdown_task
     ofile.close()
@@ -216,8 +218,9 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--HVdown",
-        action="store_true",
-        default=False,
+        action="store",
+        type=float,
+        default=None,
         help="Ramp HV down after data acquisition. Default: False"
     )
 
