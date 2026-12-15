@@ -38,3 +38,5 @@ docs/site
 
 ## vendor things
 *.tar.gz
+
+sw/data/

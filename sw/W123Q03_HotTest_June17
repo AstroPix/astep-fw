@@ -1,0 +1,41 @@
+# Select 5 pixels per chip that are not noisy
+# Create array of row/col indices
+# Iterate through main.py using config_none for each
+import subprocess
+import numpy as np
+import os
+
+# yaml_files=['w123q03_CCB_Thermal_Test_June17_chip0', 'w123q03_CCB_Thermal_Test_June17_chip1',
+#             'w123q03_CCB_Thermal_Test_June17_chip2', 'w123q03_CCB_Thermal_Test_June17_chip3',
+#             'w123q03_CCB_Thermal_Test_June17_chip0_c30', 'w123q03_CCB_Thermal_Test_June17_chip1_c30',
+#             'w123q03_CCB_Thermal_Test_June17_chip2_c30', 'w123q03_CCB_Thermal_Test_June17_chip3_c30',
+#             'w123q03_CCB_Thermal_Test_June17_chip0']
+yaml_files=['w102q03_june22_TCTest_i', 'w102q03_june22_TCTest_i',
+            'w102q03_june22_TCTest_i', 'w102q03_june22_TCTest_i',
+            'w102q03_june22_TCTest_i', 'w102q03_june22_TCTest_i',
+            'w102q03_june22_TCTest_i', 'w102q03_june22_TCTest_i',
+            'w102q03_june22_TCTest_i']
+injections = [['0', '0', '5'], ['1', '0', '5'], ['2', '0', '5'], ['3', '0', '5'],
+              ['0', '0', '30'], ['1', '0', '30'], ['2', '0', '30'], ['3', '0', '30'], ['0', '0', '5']]
+
+injection_counter = 0
+
+for yaml_file in yaml_files:
+    # subprocess.run(["./run_main.ps1",
+    #                  "-y", yaml_file,
+    #                 '-c', '4',
+    #                 '-T', '0.17',
+    #                 '-x', 'cmod',
+    #                 '-i', '0 0 0 0'])
+    result = subprocess.run(
+        ["powershell.exe", "-ExecutionPolicy", "Bypass", "-File", "run_main.ps1",
+        "-y", yaml_file,
+                    '-c', '4',
+                    '-T', '0.33',
+                    '-x', 'cmod',
+                    '-i', '0', injections[injection_counter][0], injections[injection_counter][1], injections[injection_counter][2]]
+        # capture_output=True,
+        # text=True
+    )
+    injection_counter=injection_counter+1
+    #os.system(f"run_main.ps1 -y {yaml_file} -c 4 -T 0.17 -x cmod -i 0 0 0 0")

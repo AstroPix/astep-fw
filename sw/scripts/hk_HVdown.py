@@ -72,7 +72,7 @@ async def setHV(lsbFirst=False,setVoltage=0): # adding a setting that can change
         return
 
     ## Open UART Driver for CMOD
-    driver = drivers.boards.getCMODUartDriver("COM6")
+    driver = drivers.boards.getCMODUartDriver("COM26")
     await driver.open() #does the driver need to be closed between reads?
     await driver.houseKeeping.configureSPI(adc=0,dac=1) 
     await driver.houseKeeping.selectSPI(adc=0,dac=1)
