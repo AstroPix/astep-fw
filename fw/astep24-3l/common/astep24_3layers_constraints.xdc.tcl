@@ -114,10 +114,13 @@ for {set i 0} {$i < $numberOfLayerClocks} {incr i} {
         #set refclk spi_layer${i}_clock_internal
 
         set_output_delay -max -clock $refclk $layer_spi_io_delay    [get_ports layer_${i}_spi_mosi ]
-        set_output_delay -min -clock $refclk -2                      [get_ports layer_${i}_spi_mosi ]
-
-        set_input_delay  -max -clock $refclk  2                      [get_ports layer_${i}_spi_miso* ] -clock_fall
-        set_input_delay  -min -clock $refclk  -1                     [get_ports layer_${i}_spi_miso* ] -clock_fall
+        set_output_delay -min -clock $refclk -2                     [get_ports layer_${i}_spi_mosi ]
+         
+        set_input_delay  -max -clock $refclk  $layer_spi_io_delay   [get_ports layer_${i}_spi_miso* ] 
+        set_input_delay  -min -clock $refclk  0                     [get_ports layer_${i}_spi_miso* ]
+        
+        #set_input_delay  -max -clock $refclk  2                      [get_ports layer_${i}_spi_miso* ] -clock_fall
+        #set_input_delay  -min -clock $refclk  -1                     [get_ports layer_${i}_spi_miso* ] -clock_fall
 
     }
 
@@ -141,6 +144,14 @@ if {[llength [get_ports -quiet ext_spi*]]>0} {
     set_input_delay  -max -clock hk_spi_divided  2                      [get_ports ext_spi_adc_miso ] -clock_fall
     set_input_delay  -min -clock hk_spi_divided  -1                     [get_ports ext_spi_adc_miso ] -clock_fall
 }
+
+## ToT and ToA Divider 
+#####################
+
+## Generated Clock for SPI divided clock output
+create_generated_clock -name layers_toa_divided -source [get_pins -hierarchical *layers_toa_divider_divided_clk_reg/C] -divide_by 2 [get_pins -hierarchical *layers_toa_divider_divided_clk_reg/Q]
+create_generated_clock -name layers_tot_divided -source [get_pins -hierarchical *layers_tot_divider_divided_clk_reg/C] -divide_by 2 [get_pins -hierarchical *layers_tot_divider_divided_clk_reg/Q]
+
 
 ## TLU
 ###############
