@@ -75,7 +75,7 @@ async def main(args):
         arun.lastHVset = args.HVdown*0.0125
         hvdown_task = asyncio.create_task(arun.rampHV(0.))
         await hvdown_task
-    ofile.close()
+    if args.runTime is not None and args.runTime > 0: ofile.close()
     if arun.do_housekeeping(): ofile_hk.close()
     await arun.fpga_close_connection()
 
