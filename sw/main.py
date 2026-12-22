@@ -29,7 +29,7 @@ async def main(args):
     if args.HVup is not None and arun.board == "cmod":
         hvup_task = asyncio.create_task(arun.rampHV(args.HVup, timeout = 5))
         await hvup_task
-    if args.runTime is not None and args.runTime > 0:
+    if args.runTime is None or (args.runTime is not None and args.runTime > 0):
         # Configure detectors
         await arun.fpga_configure_clocks()
         arun.load_yaml(args.yaml, args.chipsPerRow)
