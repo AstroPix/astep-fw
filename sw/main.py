@@ -65,8 +65,11 @@ async def main(args):
                 logger.info("[Ctrl+C] while collecting data - exiting.")
         
         # # Finish data collection
-        if arun.do_housekeeping(): hk_task.cancel()
         data_task.cancel()
+        ofile.close()
+        if arun.do_housekeeping():
+            hk_task.cancel()
+            ofile_hk.close()
 
         # Closeout
         await arun.chips_disable_readout()
@@ -75,8 +78,6 @@ async def main(args):
         arun.lastHVset = args.HVdown*0.0125
         hvdown_task = asyncio.create_task(arun.rampHV(0.))
         await hvdown_task
-    if args.runTime is not None and args.runTime > 0: ofile.close()
-    if arun.do_housekeeping(): ofile_hk.close()
     await arun.fpga_close_connection()
 
 #######################################################
