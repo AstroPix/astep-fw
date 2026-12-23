@@ -48,7 +48,7 @@ astropix5:
             sr_out_mux:         [2, 0b0]    # OD SR readback mux
             clk_slow_mux:       [1, 0b0]    # External clock / divided PLL clock select
             disable_spi_right:  [1, 0b0]    # Set high in last chip of the daisy chain
-            spi_diff:           [1, 0b0]    # Enable differential SPI bus mode
+            spi_diff_bus_mode:  [1, 0b0]    # Enable differential SPI bus mode
             Reset:              [1, 0b0]    # Reset
             enPCH:              [1, 0b0]    # RAM bitline precharge (set 1 for RAM readback)
             enRam:              [1, 0b1]    # RAM write enable (enRAMPCH): 1 to write pixel RAM
