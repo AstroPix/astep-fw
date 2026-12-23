@@ -17,11 +17,6 @@ import logging
 # AstroPix drivers
 from astropixrun import AstropixRun
 
-#import drivers.astep.serial
-#import drivers.astropix.decode
-#import drivers.boards
-
-
 
 
 #######################################################
@@ -52,6 +47,8 @@ async def main(args):
                 for row in range(n_rows):
                     if not(arun.boardDriver.asics[layer].is_pixel_enabled(chip=chip, col=col, row=row)):
                         noinjpix.append((layer, chip, col, row))
+                    arun.boardDriver.asics[layer].disable_inj_row(chip=chip, row=row)
+                    arun.boardDriver.asics[layer].disable_inj_col(chip=chip, col=col)
                     arun.boardDriver.asics[layer].disable_pixel(chip=chip, col=col, row=row)
             logger.info(f"Layer {layer} chip {chip}: {len(noinjpix)} cumulative non-injected pixels")
 
@@ -61,76 +58,46 @@ async def main(args):
 
     # Iterate over injection runs
     try:
-
         for vinj in [100, 150, 200, 300, 500, 700, 900, 1500]:
         #for vinj in [500]:
             ofile = open("{}_{}mV.bin".format(args.outputPrefix, vinj), "wb")
             for chip in range(max(args.chipsPerRow)):
+                await arun.init_injection(layer=layer, chip=chip, inj_voltage=vinj)
+                await arun.start_injection()
 
-                # Set vinj and row here
-                for layer in range(args.layers):
-                    await arun.init_injection(layer=layer, chip=chip, inj_voltage=vinj)
-                    for row in range(n_rows):
-                        arun.boardDriver.asics[layer].enable_inj_row(chip=chip, row=row)
+                # Iterate over pixels here
+                for row in range(n_rows):
+                    for col in range(first_col, n_cols):
 
-                # Iterate over columns here
-                for col in range(first_col, n_cols):
-                    #Turn on correct column here
-                    await arun.boardDriver.layersSelectSPI(flush=True)
-                    for layer in range(args.layers):
-                        arun.boardDriver.asics[layer].enable_inj_col(chip=chip, col=col)
-                        for row in range(n_rows):
+                        # Turn on correct pixel here
+                        await arun.boardDriver.layersSelectSPI(flush=True)
+                        for layer in range(args.layers):
                             if (layer, chip, col, row) not in noinjpix:
+                                arun.boardDriver.asics[layer].enable_inj_row(chip=chip, row=row)
+                                arun.boardDriver.asics[layer].enable_inj_col(chip=chip, col=col)
                                 arun.boardDriver.asics[layer].enable_pixel(chip=chip, col=col, row=row)
-                        await arun.boardDriver.writeSPIAsicConfig(lane=layer, targetChip=chip)
-                    await arun.boardDriver.layersDeselectSPI(flush=True)
+                            await arun.boardDriver.writeSPIAsicConfig(lane=layer, targetChip=chip)
+                        await arun.boardDriver.layersDeselectSPI(flush=True)
 
-                    fpga_ts = await arun.boardDriver.rfg.read_layers_fpga_timestamp_counter(count= arun.boardDriver.fpgaTimeStampBytesCount)
-                    logger.info(f"FPGA_TS={fpga_ts}: Injecting {vinj} mV in column {col} of chip {chip}")
-                    # for col2 in range(n_cols):
-                    #     datacol = arun.boardDriver.asics[0].asic_config[f"config_{chip}"]["recconfig"][f"col{col2}"][1]
-                    #     print(f"{datacol:038b}")
-                    # Main loop here
-                    end_time = float("inf") if args.runTime is None else time.time() + args.runTime
-                    run = time.time() < end_time
-
-                    await arun.chips_enable_readout() 
-                    await arun.start_injection()
-                    
-                    while run:
-                        try:
-                            # Read data
-                            buff, readout = await arun.get_readout()
-                            # Output data
-                            if buff > 0:
-                                ofile.write(readout)
-                            print(f"  {buff:05d}  ", end="\r")
-                            # Check time
-                            run = time.time() < end_time
-                        except (KeyboardInterrupt, asyncio.CancelledError):
-                            logger.info("[Ctrl+C] while in main loop - exiting.")
-                            raise KeyboardInterrupt
-                    
-                    await arun.stop_injection()
-                    await arun.chips_disable_readout()
-                    logger.info(f"Last buffer size: {buff:05d}")
-                    
-                    #Turn off correct column here
-                    for layer in range(args.layers):
-                        arun.boardDriver.asics[layer].disable_inj_col(chip=chip, col=col)
-                        for row in range(n_rows):
+                        # Main loop here
+                        await arun.chips_enable_readout()
+                        fpga_ts = await arun.boardDriver.rfg.read_layers_fpga_timestamp_counter(count= arun.boardDriver.fpgaTimeStampBytesCount)
+                        for layer in range(args.layers): # Disable pixel in prep for next round
+                            arun.boardDriver.asics[layer].disable_inj_row(chip=chip, row=row)
+                            arun.boardDriver.asics[layer].disable_inj_col(chip=chip, col=col)
                             arun.boardDriver.asics[layer].disable_pixel(chip=chip, col=col, row=row)
+                        await asyncio.sleep(args.runTime)
+                        ofile.write(await arun.get_buffer())
+                        logger.info(f"FPGA_TS={fpga_ts}: Injecting {vinj} mV in column {col} of chip {chip}: Buffer={arun.bufferSize}")
+                        await arun.chips_disable_readout()
 
-                # Turn off chip here
+                # Turn off chip before moving to next one
+                await arun.stop_injection()
                 await arun.boardDriver.layersSelectSPI(flush=True)
                 for layer in range(args.layers):
-                    for row in range(n_rows):
-                        arun.boardDriver.asics[layer].disable_inj_row(chip=chip, row=row)
                     await arun.boardDriver.writeSPIAsicConfig(lane=layer, targetChip=chip)
                 await arun.boardDriver.layersDeselectSPI(flush=True)
-
             ofile.close()
-
     except (KeyboardInterrupt, asyncio.CancelledError):
         logger.info("[Ctrl+C] detected - closing cleanly.")
 
