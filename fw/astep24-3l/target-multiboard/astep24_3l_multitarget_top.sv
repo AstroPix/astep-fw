@@ -221,6 +221,19 @@ module astep24_3l_multitarget_top (
     input  wire [1:0]		layer_0_spi_miso,
     output wire				layer_0_spi_mosi,
 
+    `ifdef ASTROPIX5
+    // AstroPix5 differential SPI (LVDS), selected by RFG io_ctrl_spi_diff
+    output wire             layer_0_spi_clk_p,
+    output wire             layer_0_spi_clk_n,
+    output wire             layers_spi_csn_p,
+    output wire             layers_spi_csn_n,
+    output wire             layer_0_spi_mosi_p,
+    output wire             layer_0_spi_mosi_n,
+    input  wire [1:0]       layer_0_spi_miso_p,
+    input  wire [1:0]       layer_0_spi_miso_n,
+    `endif
+
+
     `ifndef SINGLE_LAYER
         // (Multi layer here)
     input  wire				layer_1_interruptn,
@@ -269,11 +282,12 @@ module astep24_3l_multitarget_top (
     wire io_ctrl_timestamp_clock_enable;
     wire io_ctrl_gecco_sample_clock_se;
     wire io_ctrl_fpga_ts_clock_diff;
+    wire io_ctrl_spi_diff;
     wire io_ctrl_syncres;
 
     `ifdef ASTROPIX5
     // AstroPix5 specific control signals
-    assign enable_spi_diff = 1'b0;            // Single-ended SPI mode (differential SPI to be added later)
+    assign enable_spi_diff = io_ctrl_spi_diff; // Differential SPI interface select - RFG IO_CTRL[4]
     assign sr_ldpatgen     = 1'b0;            // Shift register pattern generator load unused for now
     assign syncres         = io_ctrl_syncres; // On-chip timestamp counter reset (active high) - RFG IO_CTRL[5]
     `endif
@@ -602,6 +616,12 @@ module astep24_3l_multitarget_top (
 
     `endif
 
+    // Layer 0 internal SPI signals
+    wire layer_0_spi_clk_int;
+    wire layer_0_spi_mosi_int;
+    wire [1:0] layer_0_spi_miso_int;
+    wire layers_spi_csn_int;
+
     // Instances
     //------------
 
@@ -638,10 +658,10 @@ module astep24_3l_multitarget_top (
         .layer_0_hold(layers_hold_internal[0]),
         .layer_0_resn(layers_resn_internal[0]),
         .layer_0_interruptn(layer_0_interruptn),
-        .layer_0_spi_clk(layer_0_spi_clk),
+        .layer_0_spi_clk(layer_0_spi_clk_int),
         .layer_0_spi_csn(layers_csn_internal[0]),
-        .layer_0_spi_miso(layer_0_spi_miso),
-        .layer_0_spi_mosi(layer_0_spi_mosi),
+        .layer_0_spi_miso(layer_0_spi_miso_int),
+        .layer_0_spi_mosi(layer_0_spi_mosi_int),
 
 
         // Layers Wiring: Fix layers 1-2 to constants if in single layer mode, otherwise route out
@@ -682,7 +702,7 @@ module astep24_3l_multitarget_top (
 
         // Layers Config
         .layers_inj(layers_inj_internal),
-        .layers_spi_csn(layers_spi_csn),
+        .layers_spi_csn(layers_spi_csn_int),
         .layers_sr_in_rb(layers_sr_rb),
         .layers_sr_in_sout0(layers_sr_sout0),
         .layers_sr_in_sout1(`ifndef SINGLE_LAYER layers_sr_sout1 `else 1'b0 `endif),
@@ -732,6 +752,7 @@ module astep24_3l_multitarget_top (
         .io_ctrl_gecco_sample_clock_se(io_ctrl_gecco_sample_clock_se),
         .io_ctrl_gecco_inj_enable(io_ctrl_gecco_inj_enable),
         .io_ctrl_fpga_ts_clock_diff(io_ctrl_fpga_ts_clock_diff),
+        .io_ctrl_spi_diff(io_ctrl_spi_diff),
         .io_ctrl_syncres(io_ctrl_syncres),
 
         // 11/25,  Richard added TLU trigger I/O
@@ -792,5 +813,53 @@ module astep24_3l_multitarget_top (
         .OB(layers_sr_sin_n)
     );
     `endif
+
+    // AstroPix5 SPI single-ended or differential (LVDS) interface
+    // Select with io_ctrl_spi_diff
+    // Unused interface is held in idle state (CSN high, CLK/MOSI low).
+    //-----------------
+    `ifdef ASTROPIX5
+    wire spi_diff_en = io_ctrl_spi_diff;
+    wire [1:0] layer_0_spi_miso_diff;
+
+    assign layer_0_spi_clk    = spi_diff_en ? 1'b0 : layer_0_spi_clk_int;
+    assign layer_0_spi_mosi   = spi_diff_en ? 1'b0 : layer_0_spi_mosi_int;
+    assign layers_spi_csn     = spi_diff_en ? 1'b1 : layers_spi_csn_int;
+    assign layer_0_spi_miso_int = spi_diff_en ? layer_0_spi_miso_diff : layer_0_spi_miso;
+
+    OBUFDS layer_0_spi_clk_odiff(
+        .I (spi_diff_en & layer_0_spi_clk_int),
+        .O (layer_0_spi_clk_p),
+        .OB(layer_0_spi_clk_n)
+    );
+    OBUFDS layers_spi_csn_odiff(
+        .I (spi_diff_en ? layers_spi_csn_int : 1'b1),
+        .O (layers_spi_csn_p),
+        .OB(layers_spi_csn_n)
+    );
+    OBUFDS layer_0_spi_mosi_odiff(
+        .I (spi_diff_en & layer_0_spi_mosi_int),
+        .O (layer_0_spi_mosi_p),
+        .OB(layer_0_spi_mosi_n)
+    );
+
+    // FPGA LVDS termination enabled
+    IBUFDS #(.DIFF_TERM("TRUE")) layer_0_spi_miso0_idiff(
+        .I (layer_0_spi_miso_p[0]),
+        .IB(layer_0_spi_miso_n[0]),
+        .O (layer_0_spi_miso_diff[0])
+    );
+    IBUFDS #(.DIFF_TERM("TRUE")) layer_0_spi_miso1_idiff(
+        .I (layer_0_spi_miso_p[1]),
+        .IB(layer_0_spi_miso_n[1]),
+        .O (layer_0_spi_miso_diff[1])
+    );
+    `else
+    assign layer_0_spi_clk      = layer_0_spi_clk_int;
+    assign layer_0_spi_mosi     = layer_0_spi_mosi_int;
+    assign layers_spi_csn       = layers_spi_csn_int;
+    assign layer_0_spi_miso_int = layer_0_spi_miso;
+    `endif
+
 
 endmodule

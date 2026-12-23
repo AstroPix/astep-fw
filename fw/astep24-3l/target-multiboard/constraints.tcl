@@ -486,10 +486,18 @@ if {$chipversion == 5} {
     set_property -dict {PACKAGE_PIN A19 IOSTANDARD LVCMOS25} [get_ports enable_spi_diff] ;# FMC_LA19_N
     set_property -dict {PACKAGE_PIN L20 IOSTANDARD LVCMOS25} [get_ports syncres]         ;# FMC_LA12_N
     set_property -dict {PACKAGE_PIN L14 IOSTANDARD LVCMOS25} [get_ports sr_ldpatgen]     ;# FMC_LA11_P
-    ## Reserved for later (differential SPI / chip SR monitor outputs)
-    # SPI_CLK_P/N   -> L16 / K16 (LA15); SPI_CSN_P/N  -> D17 / C17 (LA18_CC)
-    # SPI_MOSI_P/N  -> F19 / F20 (LA20); SPI_MISO0_P/N -> G17 / G18 (LA16, inputs)
-    # SPI_MISO1_P/N -> E21 / D21 (LA22, inputs); SR_out_CK1/OD -> B15 / B16 (LA24, inputs)
+    ## AstroPix5 differential SPI
+    set_property -dict {PACKAGE_PIN L16 IOSTANDARD LVDS_25} [get_ports layer_0_spi_clk_p]      ;# FMC_LA15_P   SPI_CLK_P
+    set_property -dict {PACKAGE_PIN K16 IOSTANDARD LVDS_25} [get_ports layer_0_spi_clk_n]      ;# FMC_LA15_N   SPI_CLK_N
+    set_property -dict {PACKAGE_PIN D17 IOSTANDARD LVDS_25} [get_ports layers_spi_csn_p]       ;# FMC_LA18_CC_P SPI_CSN_P
+    set_property -dict {PACKAGE_PIN C17 IOSTANDARD LVDS_25} [get_ports layers_spi_csn_n]       ;# FMC_LA18_CC_N SPI_CSN_N
+    set_property -dict {PACKAGE_PIN F19 IOSTANDARD LVDS_25} [get_ports layer_0_spi_mosi_p]     ;# FMC_LA20_P   SPI_MOSI_P
+    set_property -dict {PACKAGE_PIN F20 IOSTANDARD LVDS_25} [get_ports layer_0_spi_mosi_n]     ;# FMC_LA20_N   SPI_MOSI_N
+    set_property -dict {PACKAGE_PIN G17 IOSTANDARD LVDS_25} [get_ports {layer_0_spi_miso_p[0]}] ;# FMC_LA16_P   SPI_MISO0_P
+    set_property -dict {PACKAGE_PIN G18 IOSTANDARD LVDS_25} [get_ports {layer_0_spi_miso_n[0]}] ;# FMC_LA16_N   SPI_MISO0_N
+    set_property -dict {PACKAGE_PIN E21 IOSTANDARD LVDS_25} [get_ports {layer_0_spi_miso_p[1]}] ;# FMC_LA22_P   SPI_MISO1_P
+    set_property -dict {PACKAGE_PIN D21 IOSTANDARD LVDS_25} [get_ports {layer_0_spi_miso_n[1]}] ;# FMC_LA22_N   SPI_MISO1_N
+    ## Reserved for later (chip SR monitor outputs): SR_out_CK1/OD -> B15 / B16 (LA24, inputs)
 } else {
 if {[lsearch -exact $defines_list TELESCOPE] == -1} {
 set_property -dict {PACKAGE_PIN G17 IOSTANDARD LVCMOS25} [get_ports layers_inj]

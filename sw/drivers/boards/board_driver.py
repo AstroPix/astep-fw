@@ -198,16 +198,28 @@ class BoardDriver:
         else: v |= 0x8
         await self.rfg.write_io_ctrl(v,flush) 
 
-    async def ioSetFPGAExternalTSClockDifferential(
-        self, enable: bool, flush: bool = False
-    ):
-        """If an external clock input is used for the FPGA TS counter, it is differential or not"""
+    async def ioSetSPIDifferential(self, enable: bool, flush: bool = True):
+        """AstroPix5: select the differential (LVDS) SPI interface.
+
+        Drives the chip Enable_SPI_diff pin and switches the FPGA SPI single ended/diff mux
+        """
         v = await self.rfg.read_io_ctrl()
         if enable:
             v |= 0x10
         else:
             v &= ~(0x10)
         await self.rfg.write_io_ctrl(v, flush)
+
+    async def ioSetFPGAExternalTSClockDifferential(
+        self, enable: bool, flush: bool = False
+    ):
+        """If an external clock input is used for the FPGA TS counter, it is differential or not"""
+        v = await self.rfg.read_clock_ctrl()
+        if enable:
+            v |= 0x2
+        else:
+            v &= ~(0x2)
+        await self.rfg.write_clock_ctrl(v, flush)
 
     async def ioSetAstropixTSToFPGATS(self, enable: bool, flush: bool = False):
         """The Astropix TS clock can be sourced from the external FPGA TS clock (it true) or from the internal TS clock (if false)"""
@@ -241,7 +253,7 @@ class BoardDriver:
             chipsPerLane: int, number of chips per row (aka daisy chain), default=1
             configFile: srt, path to yaml config file, defaults to None (no configuration applied?)
         """
-        assert version >= 2 and version <= 4, "Only Astropix 2,3 and 4 Supported"
+        assert version >= 2 and version <= 5, "Only Astropix 2,3,4 and 5 Supported"
 
         # OLD -> init of gecco voltage board for v2 -> this is one somewhere else here
         # if version == 2:

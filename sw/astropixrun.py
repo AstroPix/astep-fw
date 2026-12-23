@@ -81,6 +81,18 @@ class AstropixRun:
             value=self.config.find("chipversion").attrib["value"], flush=True
         )
 
+    async def fpga_configure_spi_diff(self, enable: bool = True, flush: bool = True):
+        """AstroPix5 only: select single-ended (False) or differential LVDS (True) SPI.
+
+        Drives the chip Enable_SPI_diff pin and the FPGA SPI PHY/mux
+        (RFG IO_CTRL[4]). The chip YAML profile must set spi_diff_bus_mode
+        (and normally enSPIterm) to match. Load the chip configuration with
+        spi_diff_bus_mode=1 over single-ended SPI first, then enable this.
+        """
+        if self.config.find("chipversion").attrib["value"] != 5:
+            raise RuntimeError("Differential SPI is only supported on AstroPix5")
+        await self.boardDriver.ioSetSPIDifferential(enable, flush=flush)
+
     async def fpga_configure_clocks(self, flush: bool = True):
         """
         Configure FPGA TS clock (frequency and source), SPI clock frequency

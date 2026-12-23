@@ -90,6 +90,28 @@ await asic.writeSPIConfig(...)
 await driver.layersDeselectSPI(flush=True)
 ~~~~
 
+## AstroPix5 Differential SPI
+
+AstroPix5 provides both single-ended and differential (LVDS) SPI interfaces;
+both are routed to the Gecco FMC connector. The inteface is selected at runtime
+by `IO_CTRL` bit 4 (0: single ended, 1: differential) in the register file, which also drives the chip
+`Enable_SPI_diff` pin. The unused interface is held idle.
+
+To use differential SPI without bus mode, i.e. for a point to point connection, configure the chip with `spi_diff_bus_mode = 0` (and
+normally `enSPIterm = 1`) in the YAML profile, load the configuration over the
+single-ended interface.
+
+To use the intended bus mode with multiple chips on one differential SPI bus, use external termination resistors on CLK, MISO and CSN and configure the chip with `spi_diff_bus_mode = 1` via the differential interface. The onchip LVDS drivers are tristated by default after powerup.
+
+The interface can be selected in python with:
+~~~~python
+# wrapper
+await astropixrun.fpga_configure_spi_diff(True)
+
+# boardriver
+await driver.ioSetSPIDifferential(True)
+~~~~
+
 ## MISO Disable
 
 It can happen that some undesired data is read from the SPI while writing data to Astropix, for example during configuration, which can cause readout buffers to fill up and stall the SPI interface.

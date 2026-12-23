@@ -514,7 +514,7 @@ module main_rfg(
             layers_inj_wdata_reg <= '0;
             layers_readout_ctrl_reg <= 8'h01;
             layers_readout_read_size_reg <= '0;
-            io_ctrl_reg <= 8'b00011000;
+            io_ctrl_reg <= 8'b00001000;
             io_led_reg <= '0;
             gecco_sr_ctrl_reg <= '0;
             hk_conversion_trigger_match_reg <= 32'd10;

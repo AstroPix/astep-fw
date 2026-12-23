@@ -100,7 +100,7 @@ set layer_spi_io_delay [expr $layer_spi_min_period * 0.5 + 10]
 set layer_spi_io_delay 5
 
 ## Common csn - remove timing, signal is sw driven
-set_false_path -to [get_ports layers_spi_csn ]
+set_false_path -to [get_ports -quiet {layers_spi_csn layers_spi_csn_p layers_spi_csn_n}]
 
 
 ## Layers SPI Constraints
@@ -117,6 +117,14 @@ for {set i 0} {$i < $numberOfLayerClocks} {incr i} {
 
         set_output_delay -max -clock $refclk $layer_spi_io_delay    [get_ports layer_${i}_spi_mosi ]
         set_output_delay -min -clock $refclk -2                      [get_ports layer_${i}_spi_mosi ]
+
+        ## Differential MOSI (AstroPix5 only)
+        foreach diffMosi [list layer_${i}_spi_mosi_p layer_${i}_spi_mosi_n] {
+            if {[llength [get_ports -quiet $diffMosi]] > 0} {
+                set_output_delay -max -clock $refclk $layer_spi_io_delay [get_ports $diffMosi]
+                set_output_delay -min -clock $refclk -2                  [get_ports $diffMosi]
+            }
+        }
 
         set_input_delay  -max -clock $refclk  2                      [get_ports layer_${i}_spi_miso* ] -clock_fall
         set_input_delay  -min -clock $refclk  -1                     [get_ports layer_${i}_spi_miso* ] -clock_fall

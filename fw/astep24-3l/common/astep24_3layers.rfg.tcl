@@ -215,13 +215,13 @@ set baseRegisters {
     LAYERS_READOUT   {-fifo_axis_slave -read_count -doc "Reads from the readout data fifo"}
     IO_CTRL {
         -doc "Configuration register for I/O multiplexers and gating."
-        -reset 8'b00011000
+        -reset 8'b00001000
         -bits {
             reserved0        {-doc "Sample clock output enable. Sample clock output is 0 if this bit is set to 0"}
             reserved1     {-doc "Timestamp clock output enable. Timestamp clock output is 0 if this bit is set to 0"}
             gecco_sample_clock_se      {-doc "Selects the Single Ended output for the sample clock on Gecco." }
             gecco_inj_enable           {-doc "Selects the Gecco Injection to Injection Card output for the injection patterns. Set to 0 to route the injection pattern directly to the chip carrier"}
-            reserved4         { }
+            reserved4 {-doc "AstroPix5 differential SPI interface enable (drives chip Enable_SPI_diff), active high - 0 = single-ended SPI, 1 = differential LVDS SPI"}
             reserved5 {-doc "AstroPix5 on-chip timestamp counter reset (syncres), active high - 0 = inactive" }
         }
     }
