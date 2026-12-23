@@ -519,6 +519,9 @@ class BoardDriver:
     async def configureLayersToADivider(self, divider: int, flush=True):
         await self.rfg.write_layers_toa_divider(divider, flush)
 
+    async def configureLayersToAFrequency(self, frequency: int, flush=True):
+        await self.configureLayersToADivider(self.calculateClockDivider(frequency), flush)
+
     ## Layers
     ##################
 
