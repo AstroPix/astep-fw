@@ -282,7 +282,7 @@ class AstropixRun:
         if self.config.find("SR").attrib["value"]:
             for layer in self.boardDriver.asics.keys():
                 await self.boardDriver.writeSRAsicConfig(lane=layer)
-            if self.config.find("chipversion").attrib["value"]==4:
+            if self.config.find("chipversion").attrib["value"] in (4, 5):
                 self.boardDriver.asics[0].ram_set_all(0b00001)
                 await self.boardDriver.writeSRAsicConfig(tdac=True)
         else:

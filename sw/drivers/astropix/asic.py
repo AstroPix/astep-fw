@@ -379,7 +379,7 @@ class Asic:
                 raise RuntimeError(f"Chain chip_{chip_number} config not found, check the config file syntax!")
         
         # Get chip TDAC configs
-        if self.chipversion == 4:
+        if self.chipversion in (4, 5):
             for chip_number in range(self.num_chips):
                 try:
                     self.asic_tdac_config[f'tdac_config_{chip_number}'] = dict_from_yml.get(self.chip)[f'tdac_config_{chip_number}']
