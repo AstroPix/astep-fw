@@ -28,6 +28,7 @@ common/main_rfg.sv: common/astep24_3layers.rfg.tcl
 ##############
 gecco-astropix2: gecco-astropix2.fw
 gecco-astropix3: gecco-astropix3.fw
+gecco-astropix5: gecco-astropix5.fw
 %.fw:
 	@make -C target-multiboard/ $(basename $@).build
 

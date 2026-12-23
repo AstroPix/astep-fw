@@ -1092,7 +1092,7 @@
 - gecco_sample_clock_se : Selects the Single Ended output for the sample clock on Gecco.
 - gecco_inj_enable : Selects the Gecco Injection to Injection Card output for the injection patterns. Set to 0 to route the injection pattern directly to the chip carrier
 - reserved4 : -
-- reserved5 : -
+- reserved5 : AstroPix5 on-chip timestamp counter reset (syncres), active high - 0 = inactive
 
 
 ## <a id='io_led'></a>io_led

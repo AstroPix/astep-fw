@@ -10,17 +10,19 @@ create_clock -name async_io_dummy_clk -period 10
 
 # Uart I/O Delay can be ignored
 # Interrupt is fully async, synced internally layers_sr_ld* ext_timestamp*ext_timestamp*
+# Port lists are shared across all targets, -quiet skips the names not present in the current build
+# (enable_spi_diff/sr_ldpatgen/syncres are AstroPix5 only, sw*/btn*/gecco_* are not on CMOD)
 set async_in {uart_tx_in layer_*_interruptn *resn layers_sr_sout* sw* btn* }
-set async_out {uart_rx_out layers_sr_sin* layers_sr_ck* layers_sr_ld* *_hold  layers_sr_rb led* layer*_inj layer*_resn gecco_inj* gecco_sr*}
+set async_out {uart_rx_out layers_sr_sin* layers_sr_ck* layers_sr_ld* *_hold  layers_sr_rb led* layer*_inj layer*_resn gecco_inj* gecco_sr* enable_spi_diff sr_ldpatgen syncres}
 
-set_output_delay -max -clock async_io_dummy_clk 1.0 [get_ports $async_out ]
-set_output_delay -min -clock async_io_dummy_clk 0.5 [get_ports $async_out ]
+set_output_delay -max -clock async_io_dummy_clk 1.0 [get_ports -quiet $async_out ]
+set_output_delay -min -clock async_io_dummy_clk 0.5 [get_ports -quiet $async_out ]
 
-set_input_delay  -max -clock async_io_dummy_clk 1.0 [get_ports -filter {DIRECTION == IN} $async_in  ]
-set_input_delay  -min -clock async_io_dummy_clk 0.5 [get_ports -filter {DIRECTION == IN} $async_in  ]
+set_input_delay  -max -clock async_io_dummy_clk 1.0 [get_ports -quiet -filter {DIRECTION == IN} $async_in  ]
+set_input_delay  -min -clock async_io_dummy_clk 0.5 [get_ports -quiet -filter {DIRECTION == IN} $async_in  ]
 
-set_false_path -from [get_ports -filter {DIRECTION == IN} $async_in  ]
-set_false_path -to   [get_ports $async_out ]
+set_false_path -from [get_ports -quiet -filter {DIRECTION == IN} $async_in  ]
+set_false_path -to   [get_ports -quiet $async_out ]
 
 
 ## SPI SW IF Clock

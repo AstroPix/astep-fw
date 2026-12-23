@@ -10,7 +10,7 @@ Most of the Chip testing is performed using the GECCO hardware, while the Flight
 Both hardware platforms feature one or more adapter board that can provide following configurations: 
 
 - GECCO:
-    - Single Chip Carrier Board for Astropix v2/v3/v4, Astropix v3 Quad Chip 
+    - Single Chip Carrier Board for Astropix v2/v3/v4/v5, Astropix v3 Quad Chip
     - Telescope adapter to connect up to 4 Single Chip Carrier Board in DaisyChain configuration for Test Beams
     - An ASTEP Layer adapter to connect a flight QuadChip carrier to the Gecco board PCI connector
 - CMOD Flight Configuration: An FPGA Board provides connections for all 3 QuadChip Layers, power inputs and the Flight Computer

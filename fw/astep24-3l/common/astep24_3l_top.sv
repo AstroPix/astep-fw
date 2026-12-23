@@ -104,6 +104,7 @@ module astep24_3l_top(
     output wire io_ctrl_gecco_sample_clock_se,
     output wire io_ctrl_gecco_inj_enable,
     output wire io_ctrl_fpga_ts_clock_diff,
+    output wire io_ctrl_syncres,
 
     // External Clock for FPGA Timestamp clock
     //-------
@@ -610,7 +611,7 @@ module astep24_3l_top(
         .io_ctrl_gecco_sample_clock_se(io_ctrl_gecco_sample_clock_se),
         .io_ctrl_gecco_inj_enable(io_ctrl_gecco_inj_enable),
         .io_ctrl_reserved4(),
-        .io_ctrl_reserved5()
+        .io_ctrl_reserved5(io_ctrl_syncres)
   );
 
 
@@ -622,7 +623,7 @@ module astep24_3l_top(
     wire [1:0] layer_0_spi_miso_internal;
     wire [1:0] layer_1_spi_miso_internal;
     wire [1:0] layer_2_spi_miso_internal;
-    wire [7:0] payload_length = chip_version == 8'd3 ? 8'd4 : chip_version == 8'd4 ? 8'd7 : 8'd4;
+    wire [7:0] payload_length = chip_version == 8'd3 ? 8'd4 : (chip_version == 8'd4 || chip_version == 8'd5) ? 8'd7 : 8'd4;
     
     layers_readout_switched #(.LAYER_COUNT(3)) switched_readout(
         .clk_core(clk_core),

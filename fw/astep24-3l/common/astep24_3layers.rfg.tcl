@@ -222,7 +222,7 @@ set baseRegisters {
             gecco_sample_clock_se      {-doc "Selects the Single Ended output for the sample clock on Gecco." }
             gecco_inj_enable           {-doc "Selects the Gecco Injection to Injection Card output for the injection patterns. Set to 0 to route the injection pattern directly to the chip carrier"}
             reserved4         { }
-            reserved5 { }
+            reserved5 {-doc "AstroPix5 on-chip timestamp counter reset (syncres), active high - 0 = inactive" }
         }
     }
     IO_LED          {
