@@ -95,6 +95,8 @@ class BoardDriver:
         boards = {
             0xAB02: "Nexys GECCO Astropix v2",
             0xAB03: "Nexys GECCO Astropix v3",
+            0xAB04: "Nexys GECCO Astropix v4",
+            0xAB05: "Nexys GECCO Astropix v5",
             0xAC03: "CMOD Astropix v3",
         }
         boardID = await self.readFirmwareID()
