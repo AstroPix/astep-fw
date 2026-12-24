@@ -220,89 +220,159 @@ class Decode:
         Only the lower 15 bits of the trailing edge timestamp TS2 are transmitted,
         so the ToT is reconstructed modulo 2**15.
 
+        Special frames (requested via the AstroPix5 Heartbeat 0x04 / ADC Readout
+        0x05 SPI commands) are identified by the first two payload bytes, since
+        the pixel address 63/63 does not correspond to an existing pixel:
+        0xFFFF - Heartbeat: Extrabits[15:0], ExtrabitsN[15:0] (inverted),
+                 SEU Counter[7:0]
+        0xFFFE - ADC Readout frame 1: Temp1[15:0], Temp2[15:0], BL[7:0]
+        0xFFFD - ADC Readout frame 2: Th, Vcasc2, GateRef, Vminus, Vinj (8 bit each)
+
         :param sample_clock_period_ns: timestamp clock period in ns (default 50 ns = 20 MHz)
-        :returns: Dataframe with decoded hits
+        :returns: Dataframe with decoded hits (column 'frame_type' distinguishes 'hit', 'heartbeat', 'adc1', 'adc2')
         """
         hit_list = []
 
         list_hits, packet_len = self.prepare_readout(readout)
 
+        # Every decoded frame provides all of these columns. Fields that do not
+        # apply to a frame type (e.g. ToT on a heartbeat frame) or that could
+        # not be decoded (hit cut off at the end of the stream) keep their
+        # default value (-1 for address/status fields, None otherwise)
+        defaults = {
+            'frame_type': 'hit',
+            'row': -1,
+            'col': -1,
+            'ts1': None, 'ts2': None,
+            'ts1_neg': None, 'ts2_neg': None,
+            'ts1_tdc': None, 'ts2_tdc': None,
+            'ts1_dec': None, 'ts2_dec': None,
+            'tot_total': None, 'tot_us': None, 'toa_us': None,
+            'fpga_ts': -1,
+            # Heartbeat
+            'extrabits': None, 'extrabits_n': None, 'extrabits_ok': None, 'seu_counter': None,
+            # ADC Readout
+            'temp1': None, 'temp2': None, 'bl': None,
+            'th': None, 'vcasc2': None, 'gateref': None, 'vminus': None, 'vinj': None,
+        }
+
         for hit in list_hits:
+            hits = {
+                'readout': i,
+                'layer': -1,
+                'chipID': -1,
+                'payload': -1,
+                **defaults,
+            }
+            pack_len = -1
+            decoded = False
+
             try:
-                pack_len    = int(hit[0])
-                layer       = int(hit[1])
-                id          = int(hit[2]) >> 3
-                payload     = int(hit[2]) & 0b111
+                pack_len = int(hit[0])
+                hits['layer']   = int(hit[1])
+                hits['chipID']  = int(hit[2]) >> 3
+                hits['payload'] = int(hit[2]) & 0b111
 
                 # 7 payload bytes (56 bit), fields packed MSB first
                 b3, b4, b5, b6, b7, b8, b9 = (int(hit[j]) for j in range(3, 10))
 
-                row         = b3 >> 2
-                col         = ((b3 & 0b11) << 4) + (b4 >> 4)
-                ts1         = ((b4 & 0b1111) << 13) + (b5 << 5) + (b6 >> 3)
-                tsneg1      = (b6 >> 2) & 0b1
-                tstdc1      = ((b6 & 0b11) << 3) + (b7 >> 5)
-                ts2         = ((b7 & 0b11111) << 10) + (b8 << 2) + (b9 >> 6)
-                tsneg2      = (b9 >> 5) & 0b1
-                tstdc2      = b9 & 0b11111
+                if b3 == 0xFF and b4 == 0xFF:
+                    ## Heartbeat packet: Extrabits, inverted Extrabits, SEU counter
+                    extrabits   = (b5 << 8) + b6
+                    extrabits_n = (b7 << 8) + b8
+                    hits.update(
+                        frame_type='heartbeat',
+                        extrabits=extrabits,
+                        extrabits_n=extrabits_n,
+                        extrabits_ok=((extrabits ^ 0xFFFF) == extrabits_n),
+                        seu_counter=b9,
+                    )
+                elif b3 == 0xFF and b4 == 0xFE:
+                    ## ADC Readout packet 1: temperatures and bias voltage BL
+                    hits.update(
+                        frame_type='adc1',
+                        temp1=(b5 << 8) + b6,
+                        temp2=(b7 << 8) + b8,
+                        bl=b9,
+                    )
+                elif b3 == 0xFF and b4 == 0xFD:
+                    ## ADC Readout packet 2: bias voltages Th, Vcasc2, GateRef, Vminus, Vinj
+                    hits.update(
+                        frame_type='adc2',
+                        th=b5,
+                        vcasc2=b6,
+                        gateref=b7,
+                        vminus=b8,
+                        vinj=b9,
+                    )
+                else:
+                    ## Normal hit packet
+                    ts1     = ((b4 & 0b1111) << 13) + (b5 << 5) + (b6 >> 3)
+                    ts2     = ((b7 & 0b11111) << 10) + (b8 << 2) + (b9 >> 6)
+                    ts1_dec = ts1
+                    tot     = (ts2 - (ts1_dec & 0x7FFF)) % 2**15
+                    hits.update(
+                        row=b3 >> 2,
+                        col=((b3 & 0b11) << 4) + (b4 >> 4),
+                        ts1=ts1,
+                        ts2=ts2,
+                        ts1_neg=(b6 >> 2) & 0b1,
+                        ts2_neg=(b9 >> 5) & 0b1,
+                        ts1_tdc=((b6 & 0b11) << 3) + (b7 >> 5),
+                        ts2_tdc=b9 & 0b11111,
+                        ts1_dec=ts1_dec,
+                        ts2_dec=ts1_dec + tot,
+                        tot_total=tot,
+                        toa_us=(ts1_dec * sample_clock_period_ns)/1000.0,
+                        tot_us=(tot * sample_clock_period_ns)/1000.0,
+                    )
 
-                ts1_dec     = ts1
-                tot_total   = (ts2 - (ts1_dec & 0x7FFF)) % 2**15
-                ts2_dec     = ts1_dec + tot_total
-                toa_us      = (ts1_dec * sample_clock_period_ns)/1000.0
-                tot_us      = (tot_total * sample_clock_period_ns)/1000.0
-                fpga_ts     = int.from_bytes(hit[10:14], 'big')
-            except IndexError:  # hit cut off at end of stream
-                pack_len, layer, id, payload, row, col = -1, -1, -1, -1, -1, -1
-                ts1, ts2, tsneg1, tsneg2, tstdc1, tstdc2, ts1_dec, ts2_dec, tot_total = -1, -1, -1, -1, -1, -1, -1, -1, -1
-                toa_us, tot_us, fpga_ts = -1, -1, -1
+                hits['fpga_ts'] = int.from_bytes(hit[10:14], 'big')
+                decoded = True
+            except IndexError:  # hit cut off at end of stream, keep defaults
+                pass
 
             # print decoded info in terminal if desiered
             if printer:
-                try:
-                    print(
-                        f"{i} Packet len: {pack_len}\t Layer ID: {layer}\n"
-                        f"ChipId: {id}\tPayload: {payload}\t"
-                        f"Row: {row}\t"
-                        f"Col: {col}\t"
-                        f"TS1: {ts1_dec}\tToA: {toa_us} us\n"
-                        f"TS2: {ts2_dec}\tTotal: {tot_total} ({tot_us} us)\n"
-                        f"TS1 TDC: {tstdc1}\tTS2 TDC: {tstdc2}\t"
-                        f"NegTS1: {tsneg1}\tNegTS2: {tsneg2}\n"
-                        f"FPGA TS: {fpga_ts}\n"
-                    )
-                except IndexError:
+                if not decoded:
                     print(f"HIT TOO SHORT TO BE DECODED - {binascii.hexlify(hit)}")
-                except UnboundLocalError:
+                elif hits['frame_type'] == "heartbeat":
                     print(
-                        f"Hit could not be decoded - likely missing a header\n\n"
-                        f"{i} Packet len: {pack_len}\t Layer ID: {layer}\n"
-                        f"ChipId: {id}\tPayload: {payload}\t"
-                        f"Row: {row}\t"
-                        f"Col: {col}\t"
+                        f"{i} Packet len: {pack_len}\t Layer ID: {hits['layer']}\n"
+                        f"ChipId: {hits['chipID']}\tPayload: {hits['payload']}\tFrame: Heartbeat\n"
+                        f"Extrabits: 0x{hits['extrabits']:04x}\tExtrabitsN: 0x{hits['extrabits_n']:04x}"
+                        f"\tExtrabits OK: {hits['extrabits_ok']}\n"
+                        f"SEU Counter: {hits['seu_counter']}\n"
+                        f"FPGA TS: {hits['fpga_ts']}\n"
+                    )
+                elif hits['frame_type'] == "adc1":
+                    print(
+                        f"{i} Packet len: {pack_len}\t Layer ID: {hits['layer']}\n"
+                        f"ChipId: {hits['chipID']}\tPayload: {hits['payload']}\tFrame: ADC Readout (1/2)\n"
+                        f"Temp1: 0x{hits['temp1']:04x}\tTemp2: 0x{hits['temp2']:04x}\tBL: 0x{hits['bl']:02x}\n"
+                        f"FPGA TS: {hits['fpga_ts']}\n"
+                    )
+                elif hits['frame_type'] == "adc2":
+                    print(
+                        f"{i} Packet len: {pack_len}\t Layer ID: {hits['layer']}\n"
+                        f"ChipId: {hits['chipID']}\tPayload: {hits['payload']}\tFrame: ADC Readout (2/2)\n"
+                        f"Th: 0x{hits['th']:02x}\tVcasc2: 0x{hits['vcasc2']:02x}\tGateRef: 0x{hits['gateref']:02x}\t"
+                        f"Vminus: 0x{hits['vminus']:02x}\tVinj: 0x{hits['vinj']:02x}\n"
+                        f"FPGA TS: {hits['fpga_ts']}\n"
+                    )
+                else:
+                    print(
+                        f"{i} Packet len: {pack_len}\t Layer ID: {hits['layer']}\n"
+                        f"ChipId: {hits['chipID']}\tPayload: {hits['payload']}\t"
+                        f"Row: {hits['row']}\t"
+                        f"Col: {hits['col']}\t"
+                        f"TS1: {hits['ts1_dec']}\tToA: {hits['toa_us']} us\n"
+                        f"TS2: {hits['ts2_dec']}\tTotal: {hits['tot_total']} ({hits['tot_us']} us)\n"
+                        f"TS1 TDC: {hits['ts1_tdc']}\tTS2 TDC: {hits['ts2_tdc']}\t"
+                        f"NegTS1: {hits['ts1_neg']}\tNegTS2: {hits['ts2_neg']}\n"
+                        f"FPGA TS: {hits['fpga_ts']}\n"
                     )
 
-            # hits are sored in dictionary form
-            hits = {
-                'readout': i,
-                'layer': layer,
-                'chipID': id,
-                'payload': payload,
-                'row': row,
-                'col': col,
-                'ts1': ts1,
-                'ts2': ts2,
-                'ts1_neg': tsneg1,
-                'ts2_neg': tsneg2,
-                'ts1_tdc': tstdc1,
-                'ts2_tdc': tstdc2,
-                'ts1_dec': ts1_dec,
-                'ts2_dec': ts2_dec,
-                'tot_total': tot_total,
-                'tot_us': tot_us,
-                'toa_us': toa_us,
-                'fpga_ts': fpga_ts
-            }
             hit_list.append(hits)
 
         # Much simpler to convert to df in the return statement vs df.concat

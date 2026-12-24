@@ -42,6 +42,11 @@ SPI_EMPTY_BYTE = 0x00
 SPI_HEADER_EMPTY = 0b001 << 5
 SPI_HEADER_ROUTING = 0b010 << 5
 SPI_HEADER_SR = 0b011 << 5
+# AstroPix5 SPI commands (command field [7:5], address field [4:0])
+SPI_HEADER_HEARTBEAT = 0b100 << 5  # 0x04 Heartbeat command
+SPI_HEADER_ADCREADOUT = 0b101 << 5  # 0x05 ADC Readout command
+SPI_BROADCAST_ADDRESS = 0x1E  # Broadcast address for the daisy chain
+SPI_IDLE_BYTE = 0x3D  # IDLE byte (invalid address 0x1D + NOCMD)
 
 
 class Asic:
@@ -507,6 +512,81 @@ class Asic:
             f"Routing frame length={len(frame)},paddingBytesCount={paddingBytes}"
         )
         return frame
+
+    def _getCommandFrame(self, header: int, targetChip: int | None, paddingBytes: int) -> bytearray:
+        """
+        Build an AstroPix command frame (1 byte command + IDLE padding)
+
+        Args:
+            header(int): 3bit command field shifted to [7:5] (e.g. SPI_HEADER_HEARTBEAT)
+            targetChip(int): Chip address [4:0], None selects the broadcast address 0x1E
+            paddingBytes(int): Number of IDLE bytes appended to keep the SPI clock
+                running while the response is shifted out of the daisy chain
+        """
+        address = SPI_BROADCAST_ADDRESS if targetChip is None else targetChip
+        assert 0 <= address <= 0x1F, "Chip address must fit in 5 bits"
+        frame = bytearray([header | address] + [SPI_IDLE_BYTE] * paddingBytes)
+        logger.debug(
+            f"SPI command frame 0x{frame[0]:02x}, length={len(frame)},"
+            f"paddingBytesCount={paddingBytes}"
+        )
+        return frame
+
+    def getHeartbeatFrame(
+        self, targetChip: int | None = None, paddingBytes: int = 0
+    ) -> bytearray:
+        """
+        Returns the AstroPix5 Heartbeat (0x04) SPI command frame - writting to the Chip is done by the Board Driver
+
+        The chip answers with a heartbeat packet (0xFFFF, Extrabits, inverted
+        Extrabits, SEU counter) through the normal readout data path.
+
+        Args:
+            targetChip(int): Chip address to request the heartbeat from, default=None uses the broadcast address 0x1E (all chips answer)
+            paddingBytes(int): Number of IDLE bytes to append to clock the response out of the daisy chain - roughly 8 bytes per chip plus margin
+        """
+        return self._getCommandFrame(
+            SPI_HEADER_HEARTBEAT, targetChip, paddingBytes
+        )
+
+    def getExpectedExtrabits(self, chip: int = 0) -> int:
+        """
+        Expected value of the 16 Extrabits echoed by the AstroPix5 Heartbeat
+
+        The Heartbeat (0x04) response contains the last 16 bits of the digital
+        config (Reset..enDebugClk) sent non-inverted and inverted, with the
+        first field in the config (Reset) as MSB. Used by
+        AstropixRun.chips_heartbeat to cross-check the response against the
+        yaml configuration.
+
+        Args:
+            chip(int): Chip index in the daisy chain, default=0
+        :returns: Expected 16-bit Extrabits value
+        """
+        bits = BitArray()
+        for values in self.asic_config[f"config_{chip}"]["digitalconfig"].values():
+            bits.append(self.__int2nbit(values[1], values[0]))
+        assert len(bits) >= 16, "digitalconfig must be at least 16 bits wide"
+        return bits[-16:].uint
+
+    def getADCReadoutFrame(
+        self, targetChip: int | None = None, paddingBytes: int = 0
+    ) -> bytearray:
+        """
+        Returns the AstroPix5 ADC Readout (0x05) SPI command frame - writting to the Chip is done by the Board Driver
+
+        The chip needs a few milliseconds to acquire the 8 voltages (2
+        temperature sensors and 6 bias voltages) and asserts the interrupt
+        when done. The two response frames (0xFFFE / 0xFFFD) are then clocked
+        out with IDLE bytes through the normal readout data path.
+
+        Args:
+            targetChip(int): Chip address to run the ADC readout on, default=None uses the broadcast address 0x1E (all chips answer)
+            paddingBytes(int): Number of IDLE bytes appended directly after the command - normally 0 since the response is only available after the acquisition
+        """
+        return self._getCommandFrame(
+            SPI_HEADER_ADCREADOUT, targetChip, paddingBytes
+        )
 
     def getSPIConfigFrame(
         self,
