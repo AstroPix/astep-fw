@@ -90,6 +90,70 @@ await asic.writeSPIConfig(...)
 await driver.layersDeselectSPI(flush=True)
 ~~~~
 
+## AstroPix5 Differential SPI
+
+AstroPix5 provides both single-ended and differential (LVDS) SPI interfaces;
+both are routed to the Gecco FMC connector. The inteface is selected at runtime
+by `IO_CTRL` bit 4 (0: single ended, 1: differential) in the register file, which also drives the chip
+`Enable_SPI_diff` pin. The unused interface is held idle.
+
+To use differential SPI without bus mode, i.e. for a point to point connection, configure the chip with `spi_diff_bus_mode = 0` (and
+normally `enSPIterm = 1`) in the YAML profile, load the configuration over the
+single-ended interface.
+
+To use the intended bus mode with multiple chips on one differential SPI bus, use external termination resistors on CLK, MISO and CSN and configure the chip with `spi_diff_bus_mode = 1` via the differential interface. The onchip LVDS drivers are tristated by default after powerup.
+
+The interface can be selected in python with:
+~~~~python
+# wrapper
+await astropixrun.fpga_configure_spi_diff(True)
+
+# boardriver
+await driver.ioSetSPIDifferential(True)
+~~~~
+
+## AstroPix5 Heartbeat and ADC Readout Commands
+
+AstroPix5 adds two SPI commands besides the Shift Register configuration:
+
+| Command | Code | Description |
+| ------- | ---- | ----------- |
+| Heartbeat | `0x04` | Requests a "sign of life" packet from a chip (or all chips via broadcast) |
+| ADC Readout | `0x05` | Requests acquisition of 8 on-chip voltages (2 temperature sensors and the 6 bias voltages BL, Th, Vcasc2, GateRef, Vminus, Vinj) |
+
+The command is a single byte `{address[4:0], command[2:0]}` sent over the layer
+SPI MOSI, optionally followed by IDLE bytes (`0x3D`) to clock the response out
+of the daisy chain. The chip answers through the normal readout data path, so
+the response frames appear in the readout buffer and are decoded by
+`decode_readout_v5` with a `frame_type` column:
+
+- `heartbeat` (`0xFFFF` prefix): 16 Extrabits from the configuration, the same
+  bits inverted, and the SEU counter. `extrabits_ok` compares the inverted bits
+  as a sanity check; `extrabits_match` (added by `chips_heartbeat`) compares
+  the Extrabits against the last 16 bits of the digital config
+  (`Reset`..`enDebugClk`, first-listed field = MSB, see
+  `Asic.getExpectedExtrabits`) from the loaded yaml config — `None` if no
+  config is loaded or the chipID is unknown, a warning is logged on mismatch.
+- `adc1` (`0xFFFE` prefix): Temp1, Temp2 (16 bit each) and BL (8 bit).
+- `adc2` (`0xFFFD` prefix): Th, Vcasc2, GateRef, Vminus, Vinj (8 bit each).
+
+The ADC acquisition takes a few milliseconds; the chip asserts the interrupt
+when it is done and the two response frames are then clocked out with IDLE
+bytes.
+
+The Python wrapper provides both commands (AstroPix5 only, layer out of reset
+and hold, autoread disabled, MISO enabled):
+
+~~~~python
+# Broadcast heartbeat to all chips of layer 0 (or target a single chip with targetChip=<id>)
+df = await astropixrun.chips_heartbeat(layer=0)
+
+# On-chip ADC readout: waits for the interrupt, clocks out and decodes both frames
+df = await astropixrun.chips_adc_readout(layer=0)
+temps = df[df.frame_type == "adc1"]      # Temp1, Temp2, BL
+volts = df[df.frame_type == "adc2"]      # Th, Vcasc2, GateRef, Vminus, Vinj
+~~~~
+
 ## MISO Disable
 
 It can happen that some undesired data is read from the SPI while writing data to Astropix, for example during configuration, which can cause readout buffers to fill up and stall the SPI interface.

@@ -466,6 +466,39 @@ set_property -dict {PACKAGE_PIN V14 IOSTANDARD LVCMOS25} [get_ports vadj_en]
 #set_property -dict { PACKAGE_PIN K16   IOSTANDARD LVCMOS25 } [get_ports { out_wr_ram2 }]; #IO_L23N_T3_FWE_B_15 Sch=fmc_la_n[15]
 #set_property -dict { PACKAGE_PIN L16   IOSTANDARD LVCMOS25 } [get_ports { out_ld_vdac }]; #IO_L23P_T3_FOE_B_15 Sch=fmc_la_p[15]
 #set_property -dict { PACKAGE_PIN G18   IOSTANDARD LVCMOS25 } [get_ports { out_ld_column }]; #IO_L4N_T0_15 Sch=fmc_la_n[16]
+## AstroPix5 single chip carrier (astropix-pcbs/AstroPix5, J3 pcie_GECCO)
+if {$chipversion == 5} {
+    puts "CONSTRAINTS.TCL: Load AstroPix5 single-chip carrier pinout (Gecco)"
+    ## Shift register readback / TDAC (single ended)
+    set_property -dict {PACKAGE_PIN L15 IOSTANDARD LVCMOS25} [get_ports layers_sr_rb]       ;# FMC_LA11_N
+    set_property -dict {PACKAGE_PIN H20 IOSTANDARD LVCMOS25} [get_ports layers_sr_sout0]    ;# FMC_LA09_P
+    set_property -dict {PACKAGE_PIN G20 IOSTANDARD LVCMOS25} [get_ports layers_sr_ldtdac0]  ;# FMC_LA09_N
+    ## Direct chip injection (DigInj)
+    set_property -dict {PACKAGE_PIN M22 IOSTANDARD LVCMOS25} [get_ports layers_inj]          ;# FMC_LA06_N
+    ## Chip res_n / hold / interrupt
+    set_property -dict {PACKAGE_PIN K21 IOSTANDARD LVCMOS25} [get_ports layers_resn]         ;# FMC_LA10_P
+    set_property -dict {PACKAGE_PIN K22 IOSTANDARD LVCMOS25} [get_ports layers_hold]         ;# FMC_LA10_N
+    set_property -dict {PACKAGE_PIN N20 IOSTANDARD LVCMOS25} [get_ports layer_0_interruptn]  ;# FMC_LA04_P
+    set_property PULLUP true [get_ports layer_0_interruptn]
+    ## Timestamp clock -> LA17_CC_N (B18 = fmc_la17_cc_n, IO_L11N_T1_SRCC_16)
+    set_property -dict {PACKAGE_PIN B18 IOSTANDARD LVCMOS25} [get_ports timestamp_clk]
+    ## AstroPix5 control signals (RTL ports under `ifdef ASTROPIX5)
+    set_property -dict {PACKAGE_PIN A19 IOSTANDARD LVCMOS25} [get_ports enable_spi_diff] ;# FMC_LA19_N
+    set_property -dict {PACKAGE_PIN L20 IOSTANDARD LVCMOS25} [get_ports syncres]         ;# FMC_LA12_N
+    set_property -dict {PACKAGE_PIN L14 IOSTANDARD LVCMOS25} [get_ports sr_ldpatgen]     ;# FMC_LA11_P
+    ## AstroPix5 differential SPI
+    set_property -dict {PACKAGE_PIN L16 IOSTANDARD LVDS_25} [get_ports layer_0_spi_clk_p]      ;# FMC_LA15_P   SPI_CLK_P
+    set_property -dict {PACKAGE_PIN K16 IOSTANDARD LVDS_25} [get_ports layer_0_spi_clk_n]      ;# FMC_LA15_N   SPI_CLK_N
+    set_property -dict {PACKAGE_PIN D17 IOSTANDARD LVDS_25} [get_ports layers_spi_csn_p]       ;# FMC_LA18_CC_P SPI_CSN_P
+    set_property -dict {PACKAGE_PIN C17 IOSTANDARD LVDS_25} [get_ports layers_spi_csn_n]       ;# FMC_LA18_CC_N SPI_CSN_N
+    set_property -dict {PACKAGE_PIN F19 IOSTANDARD LVDS_25} [get_ports layer_0_spi_mosi_p]     ;# FMC_LA20_P   SPI_MOSI_P
+    set_property -dict {PACKAGE_PIN F20 IOSTANDARD LVDS_25} [get_ports layer_0_spi_mosi_n]     ;# FMC_LA20_N   SPI_MOSI_N
+    set_property -dict {PACKAGE_PIN G17 IOSTANDARD LVDS_25} [get_ports {layer_0_spi_miso_p[0]}] ;# FMC_LA16_P   SPI_MISO0_P
+    set_property -dict {PACKAGE_PIN G18 IOSTANDARD LVDS_25} [get_ports {layer_0_spi_miso_n[0]}] ;# FMC_LA16_N   SPI_MISO0_N
+    set_property -dict {PACKAGE_PIN E21 IOSTANDARD LVDS_25} [get_ports {layer_0_spi_miso_p[1]}] ;# FMC_LA22_P   SPI_MISO1_P
+    set_property -dict {PACKAGE_PIN D21 IOSTANDARD LVDS_25} [get_ports {layer_0_spi_miso_n[1]}] ;# FMC_LA22_N   SPI_MISO1_N
+    ## Reserved for later (chip SR monitor outputs): SR_out_CK1/OD -> B15 / B16 (LA24, inputs)
+} else {
 if {[lsearch -exact $defines_list TELESCOPE] == -1} {
 set_property -dict {PACKAGE_PIN G17 IOSTANDARD LVCMOS25} [get_ports layers_inj]
 }
@@ -473,6 +506,7 @@ set_property -dict {PACKAGE_PIN B18 IOSTANDARD LVCMOS25} [get_ports layers_sr_rb
 set_property -dict {PACKAGE_PIN B17 IOSTANDARD LVCMOS25} [get_ports layers_sr_sout0]
 
 set_property -dict {PACKAGE_PIN A19 IOSTANDARD LVCMOS25} [get_ports layers_sr_ldtdac0]
+}
 
 #set_property -dict { PACKAGE_PIN C17   IOSTANDARD LVCMOS25 } [get_ports { sample_clk_n }]; #IO_L12N_T1_MRCC_16 Sch=fmc_la18_cc_n
 #set_property -dict { PACKAGE_PIN D17   IOSTANDARD LVCMOS25 } [get_ports { sample_clk_p }]; #IO_L12P_T1_MRCC_16 Sch=fmc_la18_cc_p
@@ -510,6 +544,7 @@ set_property -dict {PACKAGE_PIN C14 IOSTANDARD LVDS_25} [get_ports gecco_sr_ctrl
 #set_property -dict { PACKAGE_PIN F14   IOSTANDARD LVDS_25 } [get_ports { config_ck2_n }]; #IO_L1N_T0_16 Sch=fmc_la_n[33]
 #set_property -dict { PACKAGE_PIN F13   IOSTANDARD LVDS_25 } [get_ports { config_ck2_p }]; #IO_L1P_T0_16 Sch=fmc_la_p[33]
 
+if {$chipversion != 5} {
 set_property -dict {PACKAGE_PIN C17 IOSTANDARD LVCMOS25} [get_ports layers_resn]
 
 set_property -dict {PACKAGE_PIN F20 IOSTANDARD LVCMOS25} [get_ports timestamp_clk]
@@ -525,12 +560,17 @@ if {${chipversion} == 3 || $chipversion == 4} {
 }
 # For reference, could be used if pcb doesn't include pullup
 set_property PULLUP true [get_ports layer_0_interruptn]
+}
 
 ## Sample Clock
 ####################
 
-## If SCLOCK_SE_DIFF defined, se sample clock will be diff output, otherwise single ended LVCMOS
-if {[lsearch -exact $defines_list SCLOCK_SE_DIFF] != -1} {
+if {$chipversion == 5} {
+    ## Sample clock -> chip Clk20_Ext_P/N (20 MHz differential), FMC LA14
+    set_property -dict {PACKAGE_PIN J22 IOSTANDARD LVDS_25} [get_ports sample_clk_p]
+    set_property -dict {PACKAGE_PIN H22 IOSTANDARD LVDS_25} [get_ports sample_clk_n]
+    ## sample_clk_se_* not used on AstroPix5 carrier (B15/B16 are chip SR_out_CK1/OD outputs)
+} elseif {[lsearch -exact $defines_list SCLOCK_SE_DIFF] != -1} {
 
     set_property -dict {PACKAGE_PIN B16 IOSTANDARD LVDS_25} [get_ports sample_clk_se_n]
     set_property -dict {PACKAGE_PIN B15 IOSTANDARD LVDS_25} [get_ports sample_clk_se_p]
@@ -541,6 +581,7 @@ if {[lsearch -exact $defines_list SCLOCK_SE_DIFF] != -1} {
 }
 
 ## Normal Sample clock output can be one pair or 4 pairs if in telescope mode
+if {$chipversion != 5} {
 if {[lsearch -exact $defines_list TELESCOPE] == -1} {
     set_property -dict {PACKAGE_PIN D21 IOSTANDARD LVDS_25} [get_ports sample_clk_n]
     set_property -dict {PACKAGE_PIN E21 IOSTANDARD LVDS_25} [get_ports sample_clk_p]
@@ -563,26 +604,50 @@ if {[lsearch -exact $defines_list TELESCOPE] == -1} {
 
 }
 
+}
+
 
 # SPI left
+if {$chipversion == 5} {
+    set_property -dict {PACKAGE_PIN B21 IOSTANDARD LVCMOS25} [get_ports layers_spi_csn]         ;# FMC_LA23_P  SPI_left_CSN
+    set_property -dict {PACKAGE_PIN A21 IOSTANDARD LVCMOS25} [get_ports layer_0_spi_clk]        ;# FMC_LA23_N  SPI_left_CLK
+    set_property -dict {PACKAGE_PIN E19 IOSTANDARD LVCMOS25} [get_ports {layer_0_spi_miso[0]}]  ;# FMC_LA21_P  SPI_left_MISO0
+    set_property -dict {PACKAGE_PIN D19 IOSTANDARD LVCMOS25} [get_ports {layer_0_spi_miso[1]}]  ;# FMC_LA21_N  SPI_left_MISO1
+    set_property -dict {PACKAGE_PIN A18 IOSTANDARD LVCMOS25} [get_ports layer_0_spi_mosi]       ;# FMC_LA19_P  SPI_left_MOSI
+} else {
 set_property -dict {PACKAGE_PIN A21 IOSTANDARD LVCMOS25} [get_ports layer_0_spi_clk]
 set_property -dict {PACKAGE_PIN B21 IOSTANDARD LVCMOS25} [get_ports layers_spi_csn]
 set_property -dict {PACKAGE_PIN D19 IOSTANDARD LVCMOS25} [get_ports {layer_0_spi_miso[0]}]
 set_property -dict {PACKAGE_PIN E19 IOSTANDARD LVCMOS25} [get_ports {layer_0_spi_miso[1]}]
 set_property -dict {PACKAGE_PIN A18 IOSTANDARD LVCMOS25} [get_ports layer_0_spi_mosi]
+}
 
 #SPI right
+if {$chipversion == 5} {
+    set_property -dict {PACKAGE_PIN N18 IOSTANDARD LVCMOS25} [get_ports layer_0_spi_right_clk]          ;# FMC_LA03_P  SPI_right_CLK
+    set_property -dict {PACKAGE_PIN N19 IOSTANDARD LVCMOS25} [get_ports layer_0_spi_right_csn]          ;# FMC_LA03_N  SPI_right_CSN
+    set_property -dict {PACKAGE_PIN M21 IOSTANDARD LVCMOS25} [get_ports {layer_0_spi_right_miso[0]}]    ;# FMC_LA05_P  SPI_right_MISO0
+    set_property -dict {PACKAGE_PIN L13 IOSTANDARD LVCMOS25} [get_ports {layer_0_spi_right_miso[1]}]    ;# FMC_LA07_N  SPI_right_MISO1
+    set_property -dict {PACKAGE_PIN L21 IOSTANDARD LVCMOS25} [get_ports layer_0_spi_right_mosi]         ;# FMC_LA05_N  SPI_right_MOSI
+} else {
 set_property -dict {PACKAGE_PIN L14 IOSTANDARD LVCMOS25} [get_ports layer_0_spi_right_mosi]
 set_property -dict {PACKAGE_PIN J17 IOSTANDARD LVCMOS25} [get_ports layer_0_spi_right_csn]
 set_property -dict {PACKAGE_PIN K17 IOSTANDARD LVCMOS25} [get_ports {layer_0_spi_right_miso[0]}]
 set_property -dict {PACKAGE_PIN K16 IOSTANDARD LVCMOS25} [get_ports {layer_0_spi_right_miso[1]}]
 set_property -dict {PACKAGE_PIN L16 IOSTANDARD LVCMOS25} [get_ports layer_0_spi_right_clk]
+}
 
 #END Astropix FMC
 
 
 #If !config_singleended
-if {[lsearch -exact $defines_list CONFIG_SE] != -1} {
+if {$chipversion == 5} {
+    puts "CONSTRAINTS.TCL: Configure outputs for single-ended AstroPix5 chip config"
+    set_property -dict {PACKAGE_PIN M15 IOSTANDARD LVCMOS25} [get_ports layers_sr_ck1] ;# FMC_LA08_P  SR_ck1
+    set_property -dict {PACKAGE_PIN M16 IOSTANDARD LVCMOS25} [get_ports layers_sr_ck2] ;# FMC_LA08_N  SR_ck2
+    set_property -dict {PACKAGE_PIN N22 IOSTANDARD LVCMOS25} [get_ports layers_sr_sin] ;# FMC_LA06_P  SR_sin
+    set_property -dict {PACKAGE_PIN M20 IOSTANDARD LVCMOS25} [get_ports layers_sr_ld0] ;# FMC_LA04_N  SR_load
+} elseif {[lsearch -exact $defines_list CONFIG_SE] != -1} {
     puts "CONSTRAINTS.TCL: Configure outputs for single-ended chip config"
     ## Outputs are routed to P and an R0 jumper on Gecco forwards to carrier
     #IN1

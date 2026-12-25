@@ -8,6 +8,7 @@ Updates: Adrien Laviron, adrien.laviron@nasa.gov
 
 # Needed modules. They all import their own suppourt libraries,
 # and eventually there will be a list of which ones are needed to run
+import asyncio
 import binascii
 
 # Logging stuff
@@ -23,6 +24,7 @@ from tqdm import tqdm
 import drivers.astep.serial
 import drivers.astropix.decode
 import drivers.boards
+from drivers.astropix.asic import SPI_IDLE_BYTE
 from drivers.cmod import CMODBoard
 from drivers.gecco import GeccoCarrierBoard
 
@@ -80,6 +82,18 @@ class AstropixRun:
         await self.boardDriver.rfg.write_chip_version(
             value=self.config.find("chipversion").attrib["value"], flush=True
         )
+
+    async def fpga_configure_spi_diff(self, enable: bool = True, flush: bool = True):
+        """AstroPix5 only: select single-ended (False) or differential LVDS (True) SPI.
+
+        Drives the chip Enable_SPI_diff pin and the FPGA SPI PHY/mux
+        (RFG IO_CTRL[4]). The chip YAML profile must set spi_diff_bus_mode
+        (and normally enSPIterm) to match. Load the chip configuration with
+        spi_diff_bus_mode=1 over single-ended SPI first, then enable this.
+        """
+        if self.config.find("chipversion").attrib["value"] != 5:
+            raise RuntimeError("Differential SPI is only supported on AstroPix5")
+        await self.boardDriver.ioSetSPIDifferential(enable, flush=flush)
 
     async def fpga_configure_clocks(self, flush: bool = True):
         """
@@ -282,7 +296,7 @@ class AstropixRun:
         if self.config.find("SR").attrib["value"]:
             for layer in self.boardDriver.asics.keys():
                 await self.boardDriver.writeSRAsicConfig(lane=layer)
-            if self.config.find("chipversion").attrib["value"]==4:
+            if self.config.find("chipversion").attrib["value"] in (4, 5):
                 self.boardDriver.asics[0].ram_set_all(0b00001)
                 await self.boardDriver.writeSRAsicConfig(tdac=True)
         else:
@@ -349,6 +363,167 @@ class AstropixRun:
         await self.chips_flush()
         buff = await self.boardDriver.readoutGetBufferSize()
         await self.boardDriver.readoutReadBytes(buff)
+
+    ##################### CHIP COMMANDS (AstroPix5) #########################
+    # The AstroPix5 Heartbeat (0x04) and ADC Readout (0x05) SPI commands are
+    # sent as single command bytes over the layer SPI. The chip answers through
+    # the normal readout data path, so the responses end up in the readout
+    # buffer and are decoded by decode_readout (frame_type column).
+    # Prerequisites: layer out of reset and hold, autoread disabled, MISO
+    # enabled (see chips_flush / setup_readout for the layer config).
+
+    def _check_chip_commands_supported(self):
+        """Raise if the configured chipversion does not support the Heartbeat/ADC Readout SPI commands"""
+        if self.config.find("chipversion").attrib["value"] != 5:
+            raise RuntimeError(
+                "Heartbeat and ADC Readout SPI commands are only supported on AstroPix5"
+            )
+
+    async def chips_heartbeat(
+        self,
+        layer: int = 0,
+        targetChip: int | None = None,
+        paddingBytes: int | None = None,
+        printer: bool = True,
+    ):
+        """
+        Request a Heartbeat (sign of life) from the AstroPix5 chips and return the decoded response
+
+        The heartbeat can be broadcasted (targetChip=None, all chips answer) or
+        sent to a single chip via its ID. The chip answers with a packet
+        containing 0xFFFF, the 16 Extrabits from the configuration (sent
+        non-inverted and inverted), and the SEU counter.
+
+        The returned Extrabits are cross-checked against the last 16 bits of
+        the digital config (Reset..enDebugClk) from the loaded yaml config
+        (column extrabits_match; None if no config is loaded or the chipID is
+        unknown, a warning is logged on mismatch).
+
+        Args:
+            layer: daisy chain/lane to send the command to
+            targetChip: chip address [4:0], None uses the broadcast address 0x1E
+            paddingBytes: number of IDLE bytes appended after the command to clock
+                the response out of the daisy chain, default=8 bytes per chip + margin
+            printer: print the decoded response
+        :returns: DataFrame with the decoded responses (frame_type == 'heartbeat')
+        """
+        self._check_chip_commands_supported()
+        asic = self.boardDriver.getAsic(layer)
+        if paddingBytes is None:
+            paddingBytes = asic.num_chips * 8 + 8
+        frame = asic.getHeartbeatFrame(
+            targetChip=targetChip, paddingBytes=paddingBytes
+        )
+
+        await self.boardDriver.layersSelectSPI(flush=True)
+        await self.boardDriver.writeSPIBytesToLane(lane=layer, bytes=frame)
+        await self.boardDriver.layersDeselectSPI(flush=True)
+
+        bufferSize, readout = await self.get_buffer()
+        df = self.decode_readout(readout, 0, printer=printer)
+
+        ## Cross-check the echoed Extrabits against the digital config loaded
+        ## from yaml (last 16 bits). None if no config is
+        ## loaded, the chipID is unknown or the row is not a heartbeat response.
+        df["extrabits_match"] = [
+            self._check_heartbeat_extrabits(asic, frame_type, chipID, extrabits)
+            for frame_type, chipID, extrabits in zip(
+                df["frame_type"], df["chipID"], df["extrabits"]
+            )
+        ]
+        return df
+
+    @staticmethod
+    def _check_heartbeat_extrabits(asic, frame_type: str, chipID: int, extrabits):
+        """Compare the Extrabits of a heartbeat response with the yaml config
+
+        :returns: True/False for heartbeat rows, None if the chip config is
+            unavailable (no yaml loaded or unknown chipID) or for other frames
+        """
+        if frame_type != "heartbeat" or extrabits is None:
+            return None
+        extrabits = int(extrabits)
+        try:
+            expected = asic.getExpectedExtrabits(chipID)
+        except (KeyError, AssertionError):
+            logger.debug(
+                "Heartbeat Extrabits check skipped for chip %d: no chip config loaded",
+                chipID,
+            )
+            return None
+        if extrabits != expected:
+            logger.warning(
+                "Heartbeat Extrabits mismatch for chip %d: got 0x%04x,"
+                " expected 0x%04x (digital config)",
+                chipID,
+                extrabits,
+                expected,
+            )
+        return extrabits == expected
+
+    async def chips_adc_readout(
+        self,
+        layer: int = 0,
+        targetChip: int | None = None,
+        acquisition_timeout: float = 1.0,
+        readout_timeout: float = 5.0,
+        printer: bool = True,
+    ):
+        """
+        Run the AstroPix5 on-chip ADC Readout and return the decoded voltages/temperatures
+
+        The chip acquires the 8 voltages (2 temperature sensors and 6 bias
+        voltages: BL, Th, Vcasc2, GateRef, Vminus, Vinj), which takes a few
+        milliseconds, then asserts the interrupt. The two response frames
+        (0xFFFE / 0xFFFD) are clocked out with IDLE bytes and decoded.
+
+        Args:
+            layer: daisy chain/lane to send the command to
+            targetChip: chip address [4:0], None uses the broadcast address 0x1E
+            acquisition_timeout: seconds to wait for the interrupt (acquisition done)
+            readout_timeout: seconds to keep clocking IDLE bytes while the interrupt is asserted
+            printer: print the decoded response
+        :returns: DataFrame with the decoded responses (frame_type == 'adc1'/'adc2')
+        """
+        self._check_chip_commands_supported()
+        asic = self.boardDriver.getAsic(layer)
+        frame = asic.getADCReadoutFrame(targetChip=targetChip, paddingBytes=0)
+
+        # Send the ADC Readout command
+        await self.boardDriver.layersSelectSPI(flush=True)
+        await self.boardDriver.writeSPIBytesToLane(lane=layer, bytes=frame)
+        await self.boardDriver.layersDeselectSPI(flush=True)
+
+        # Wait for the chip to assert the interrupt (active low) when the
+        # acquisition is done
+        startTime = time.time()
+        interruptn = await self.boardDriver.getLayerStatus(layer) & 0x1
+        while interruptn != 0 and (time.time() - startTime) <= acquisition_timeout:
+            await asyncio.sleep(0.01)
+            interruptn = await self.boardDriver.getLayerStatus(layer) & 0x1
+        if interruptn != 0:
+            raise TimeoutError(
+                f"ADC acquisition did not finish within {acquisition_timeout} s (interrupt not asserted)"
+            )
+
+        # Clock out the response frames with IDLE bytes until the interrupt
+        # is deasserted
+        startTime = time.time()
+        await self.boardDriver.layersSelectSPI(flush=True)
+        idleBytes = bytearray([SPI_IDLE_BYTE] * 32)
+        while (
+            await self.boardDriver.getLayerStatus(layer) & 0x1
+        ) == 0 and (time.time() - startTime) <= readout_timeout:
+            await self.boardDriver.writeSPIBytesToLane(lane=layer, bytes=idleBytes)
+        await self.boardDriver.layersDeselectSPI(flush=True)
+        if (time.time() - startTime) > readout_timeout:
+            logger.warning(
+                "ADC Readout clocking timed out after %s s - response may be incomplete",
+                readout_timeout,
+            )
+
+        bufferSize, readout = await self.get_buffer()
+        return self.decode_readout(readout, 0, printer=printer)
 
     ## Methods to update the internal variables. Please don't do it manually
     ## This updates the dac config
@@ -710,10 +885,13 @@ class AstropixRun:
     ############################ Decoder ##############################
     # Send data for decoding from raw
     def decode_readout(self, readout: bytearray, i: int, printer: bool = True):
-        if self.chipversion==4:
-            return drivers.astropix.decode.Decode().decode_readout_v4(logger, readout, i, printer)
+        chipversion = self.config.find("chipversion").attrib["value"]
+        if chipversion == 4:
+            return drivers.astropix.decode.Decode().decode_readout_v4(logger, readout, i, printer=printer)
+        elif chipversion == 5:
+            return drivers.astropix.decode.Decode().decode_readout_v5(logger, readout, i, printer=printer)
         else:
-            return drivers.astropix.decode.Decode().decode_readout(logger, readout, i, printer)
+            return drivers.astropix.decode.Decode().decode_readout(logger, readout, i, printer=printer)
 
     ################## Housekeeping ############################
 

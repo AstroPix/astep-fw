@@ -12,6 +12,7 @@ Folder: **fw/astep3l-24/target-multiboard/**
 | --------- | --------- | --------- | --------- | --------- |
 | Gecco - Astropix v2 Single Carrier | gecco-astropix2.tcl | make gecco-astropix2.build |  make gecco-astropix2.open | 0xab02 |
 | Gecco - Astropix v3 Single Carrier | gecco-astropix3.tcl | make gecco-astropix3.build |  make gecco-astropix3.open | 0xab03 |
+| Gecco - Astropix v5 Single Carrier | gecco-astropix5.tcl | make gecco-astropix5.build |  make gecco-astropix5.open | 0xab05 |
 | CMOD - Astep 3 Layers | cmod-astep.tcl | make cmod-astep.build |  make cmod-astep.open | 0xac03|
 
 ## Run firmware build 
@@ -53,6 +54,7 @@ cd fw/astep24-3l/target-multiboard
 
 make gecco-astropix2.build # Gecco Astropix 2
 make gecco-astropix3.build # Gecco Astropix 3
+make gecco-astropix5.build # Gecco Astropix 5
 make cmod-astep.build # CMOD Astropix 3
 
 # Outputs are located in the vivado-run/bitstreams folder
