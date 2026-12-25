@@ -611,8 +611,8 @@ module astep24_3l_top(
         .io_ctrl_reserved1(),
         .io_ctrl_gecco_sample_clock_se(io_ctrl_gecco_sample_clock_se),
         .io_ctrl_gecco_inj_enable(io_ctrl_gecco_inj_enable),
-        .io_ctrl_reserved4(io_ctrl_spi_diff),
-        .io_ctrl_reserved5(io_ctrl_syncres)
+        .io_ctrl_spi_diff_en(io_ctrl_spi_diff),
+        .io_ctrl_syncres(io_ctrl_syncres)
   );
 
 

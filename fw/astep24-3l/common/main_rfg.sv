@@ -227,8 +227,8 @@ module main_rfg(
     output logic                   io_ctrl_reserved1,
     output logic                   io_ctrl_gecco_sample_clock_se,
     output logic                   io_ctrl_gecco_inj_enable,
-    output logic                   io_ctrl_reserved4,
-    output logic                   io_ctrl_reserved5,
+    output logic                   io_ctrl_spi_diff_en,
+    output logic                   io_ctrl_syncres,
     output logic [7:0]           io_led,
     output logic [7:0]           gecco_sr_ctrl,
     output logic                   gecco_sr_ctrl_ck,
@@ -434,8 +434,8 @@ module main_rfg(
     assign io_ctrl_reserved1 = io_ctrl_reg[1];
     assign io_ctrl_gecco_sample_clock_se = io_ctrl_reg[2];
     assign io_ctrl_gecco_inj_enable = io_ctrl_reg[3];
-    assign io_ctrl_reserved4 = io_ctrl_reg[4];
-    assign io_ctrl_reserved5 = io_ctrl_reg[5];
+    assign io_ctrl_spi_diff_en = io_ctrl_reg[4];
+    assign io_ctrl_syncres = io_ctrl_reg[5];
     assign gecco_sr_ctrl_ck = gecco_sr_ctrl_reg[0];
     assign gecco_sr_ctrl_sin = gecco_sr_ctrl_reg[1];
     assign gecco_sr_ctrl_ld = gecco_sr_ctrl_reg[2];

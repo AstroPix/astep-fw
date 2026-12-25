@@ -1085,14 +1085,14 @@
 
 | [7:6] | 5 | 4 | 3 | 2 | 1 | 0 |
 | --|-- |-- |-- |-- |-- |-- |
-| RSVD |reserved5 |reserved4 |gecco_inj_enable |gecco_sample_clock_se |reserved1 |reserved0 |
+| RSVD |syncres |spi_diff_en |gecco_inj_enable |gecco_sample_clock_se |reserved1 |reserved0 |
 
 - reserved0 : Sample clock output enable. Sample clock output is 0 if this bit is set to 0
 - reserved1 : Timestamp clock output enable. Timestamp clock output is 0 if this bit is set to 0
 - gecco_sample_clock_se : Selects the Single Ended output for the sample clock on Gecco.
 - gecco_inj_enable : Selects the Gecco Injection to Injection Card output for the injection patterns. Set to 0 to route the injection pattern directly to the chip carrier
-- reserved4 : AstroPix5 differential SPI interface enable (drives chip Enable_SPI_diff), active high - 0 = single-ended SPI, 1 = differential LVDS SPI
-- reserved5 : AstroPix5 on-chip timestamp counter reset (syncres), active high - 0 = inactive
+- spi_diff_en : AstroPix5 differential SPI interface enable (drives chip Enable_SPI_diff), active high - 0 = single-ended SPI, 1 = differential LVDS SPI
+- syncres : AstroPix5 on-chip timestamp counter reset (syncres), active high - 0 = inactive
 
 
 ## <a id='io_led'></a>io_led
