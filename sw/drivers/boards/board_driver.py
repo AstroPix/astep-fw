@@ -520,7 +520,7 @@ class BoardDriver:
         await self.rfg.write_layers_toa_divider(divider, flush)
 
     async def configureLayersToAFrequency(self, frequency: int, flush=True):
-        await self.configureLayersToADivider(self.calculateClockDivider(frequency), flush)
+        await self.configureLayersToADivider(int(self.getFPGACoreFrequency()/2/frequency)-1, flush)
 
     ## Layers
     ##################

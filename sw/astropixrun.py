@@ -102,7 +102,7 @@ class AstropixRun:
         """
         Configure FPGA TS clock (frequency and source), SPI clock frequency
         """
-        await self.boardDriver.configureLayersToAFrequency(self.config.find("ToAFrequency").attrib["value"])
+        await self.boardDriver.configureLayersToAFrequency(int(self.config.find("ToAFrequency").attrib["value"]))
         await self.boardDriver.configureLayersToTDivider(0)# 0 for 100 MHz for v3, not used for v4+
         await self.boardDriver.setSampleClock(enable=True, flush=flush)
         await self.boardDriver.setTimestampClock(enable=True, flush=flush)

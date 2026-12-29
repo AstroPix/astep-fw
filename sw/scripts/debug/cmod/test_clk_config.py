@@ -9,7 +9,7 @@ import drivers.astropix.asic
 
 async def test_fpga():
 
-    boardDriver = drivers.boards.getCMODUartDriver("COM26")
+    boardDriver = drivers.boards.getCMODUartDriver("COM6")
     await boardDriver.open()
 
     #configuring ToA Divider. Clock Divider of 0 yields a 40 MHz Clock
